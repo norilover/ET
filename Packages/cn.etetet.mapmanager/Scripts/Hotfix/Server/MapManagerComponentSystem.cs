@@ -18,18 +18,21 @@ namespace ET.Server
             self.FiberId = fiberId;
         }
 
-        public static void AddPlayer(this MapCopy self, long playerId)
+        public static void AddPlayer(this MapCopy self, long playerId, long reservationId)
         {
-            if (!self.WaitEnterPlayer.Remove(playerId))
+            if (!self.WaitEnterPlayer.TryGetValue(playerId, out long pending) || pending != reservationId)
             {
                 throw new Exception($"player not in wait list: {playerId}");
             }
+            self.WaitEnterPlayer.Remove(playerId);
             self.Players.Add(playerId);
         }
 
-        public static void AddWaitPlayer(this MapCopy self, long playerId)
+        public static long AddWaitPlayer(this MapCopy self, long playerId)
         {
-            self.WaitEnterPlayer.Add(playerId, self.GetSingleton<TimeInfo>().ServerNow());
+            long reservationId = IdGenerater.Instance.GenerateId();
+            self.WaitEnterPlayer.Add(playerId, reservationId);
+            return reservationId;
         }
     }
 

@@ -2,6 +2,8 @@ namespace ET
 {
     public static partial class ErrorCode
     {
+        public const int ERR_ItemJournalConflict = ERR_WithoutException + PackageType.Item * 1000 + 9;
+        public const int ERR_ItemJournalInvalidRequest = ERR_WithoutException + PackageType.Item * 1000 + 10;
         public const int ERR_ItemNotFound = ErrorCode.ERR_WithoutException + PackageType.Item * 1000 + 1; // 200046001
         public const int ERR_ItemNotEnough = ErrorCode.ERR_WithoutException + PackageType.Item * 1000 + 2; // 200046002
         public const int ERR_ItemUseCountInvalid = ErrorCode.ERR_WithoutException + PackageType.Item * 1000 + 3; // 200046003

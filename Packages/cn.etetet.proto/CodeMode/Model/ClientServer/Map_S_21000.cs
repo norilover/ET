@@ -48,6 +48,8 @@ namespace ET
         public long MapId { get; set; }
         [MemoryPackOrder(5)]
         public ActorId MapActorId { get; set; }
+        [MemoryPackOrder(6)]
+        public long ReservationId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -74,6 +76,8 @@ namespace ET
         public long UnitId { get; set; }
         [MemoryPackOrder(4)]
         public long PreMapCopyId { get; set; }
+        [MemoryPackOrder(5)]
+        public long ReservationId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -162,6 +166,8 @@ namespace ET
         public long UnitId { get; set; }
         [MemoryPackOrder(3)]
         public long MapId { get; set; }
+        [MemoryPackOrder(4)]
+        public long ReservationId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);

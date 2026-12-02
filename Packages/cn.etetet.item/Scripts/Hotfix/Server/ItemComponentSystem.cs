@@ -21,6 +21,8 @@ namespace ET.Server
         private static void Destroy(this ItemComponent self)
         {
             self.SlotItems.Clear();
+            self.PendingItemChanges = null;
+            self.AcceptItemChanges = false;
         }
         
         [EntitySystem]
@@ -150,8 +152,16 @@ namespace ET.Server
                 throw new Exception($"invalid capacity: {capacity}");
             }
 
-            self.Capacity = capacity;
+            for (int slot = capacity; slot < self.SlotItems.Count; ++slot)
+            {
+                Item item = self.SlotItems[slot];
+                if (item != null)
+                    throw new InvalidOperationException($"Cannot shrink occupied bag slot {slot}");
+            }
+            if (capacity < self.SlotItems.Count)
+                self.SlotItems.RemoveRange(capacity, self.SlotItems.Count - capacity);
             EnsureSlotContainerSize(self, capacity);
+            self.Capacity = capacity;
         }
 
         /// <summary>

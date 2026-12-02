@@ -21,17 +21,7 @@ namespace ET.Client
                 return;
             }
 
-            // 清空现有数据
-            itemComponent.Clear();
-
-            // 设置背包容量
-            itemComponent.SetCapacity(message.Capacity);
-
-            // 添加所有物品
-            foreach (ItemData itemData in message.Items)
-            {
-                itemComponent.UpdateItem(itemData.ItemId, itemData.SlotIndex, itemData.ConfigId, itemData.Count);
-            }
+            ItemJournalClient.ApplySnapshot(itemComponent, message);
 
             Log.Debug($"bag data synced, capacity: {message.Capacity}, item count: {message.Items.Count}");
             

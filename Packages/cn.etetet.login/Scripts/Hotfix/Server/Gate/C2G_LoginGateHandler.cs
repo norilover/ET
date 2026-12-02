@@ -1,6 +1,3 @@
-﻿using System;
-
-
 namespace ET.Server
 {
     [MessageSessionHandler(SceneType.Gate)]
@@ -8,43 +5,88 @@ namespace ET.Server
     {
         protected override async ETTask Run(Session session, C2G_LoginGate request, G2C_LoginGate response)
         {
+            SessionPlayerComponent binding = session.GetComponent<SessionPlayerComponent>();
+            if (binding != null)
+            {
+                if (binding.LoginKey != request.Key)
+                {
+                    response.Error = ErrorCode.ERR_ConnectGateKeyError;
+                    return;
+                }
+                response.PlayerId = binding.Player.Id;
+                return;
+            }
+
             Scene root = session.Root();
-            string account = root.GetComponent<GateSessionKeyComponent>().Get(request.Key);
+            GateSessionKeyComponent keys = root.GetComponent<GateSessionKeyComponent>();
+            long loginKey = request.Key;
+            string account = keys.Get(loginKey);
             if (account == null)
             {
                 response.Error = ErrorCode.ERR_ConnectGateKeyError;
-                response.Message = "Gate key验证失败!";
                 return;
             }
-            
-            session.RemoveComponent<SessionAcceptTimeoutComponent>();
+            keys.Remove(loginKey);
 
-            PlayerComponent playerComponent = root.GetComponent<PlayerComponent>();
-            Player player = playerComponent.GetByAccount(account);
+            PlayerComponent players = root.GetComponent<PlayerComponent>();
             EntityRef<Session> sessionRef = session;
-            
+            EntityRef<PlayerComponent> playersRef = players;
+            var grant = await AccountRoleHelper.Admit(players, account);
+            session = sessionRef;
+            players = playersRef;
+            if (session == null || players == null)
+            {
+                return;
+            }
+            if (session.GetComponent<SessionPlayerComponent>() != null)
+            {
+                response.Error = ErrorCode.ERR_ConnectGateKeyError;
+                return;
+            }
+
+            Player previous = players.GetByAccount(account);
+            Player player = null;
+            if (previous != null)
+            {
+                if (previous.Admission >= grant.Admission)
+                {
+                    response.Error = ErrorCode.ERR_ConnectGateKeyError;
+                    return;
+                }
+                Session previousSession = previous.GetComponent<PlayerSessionComponent>().Session;
+                if (previousSession != null)
+                {
+                    previousSession.GetComponent<SessionPlayerComponent>().Player = null;
+                    previousSession.Dispose();
+                }
+                if (previous.GetComponent<GateMapComponent>() == null)
+                {
+                    // 尚未创建世界地图 Unit，可保留帧同步房间等登录上下文。
+                    previous.RemoveComponent<WaitLogoutComponent>();
+                    player = previous;
+                }
+                else
+                {
+                    players.RetireLogin(previous);
+                }
+            }
+
             if (player == null)
             {
-                player = playerComponent.AddChild<Player, string>(account);
-                EntityRef<Player> playerRef = player;
-                playerComponent.Add(player);
-                PlayerSessionComponent playerSessionComponent = player.AddComponent<PlayerSessionComponent>();
-                playerSessionComponent.AddComponent<MailBoxComponent, int>(MailBoxType.GateSession);
-                
-                player = playerRef;
-                session = sessionRef;
-                session.AddComponent<SessionPlayerComponent>().Player = player;
-                playerSessionComponent.Session = session;
+                player = players.AddChild<Player, string>(account);
+                players.Add(player);
+                player.AddComponent<PlayerSessionComponent>()
+                        .AddComponent<MailBoxComponent, int>(MailBoxType.GateSession);
             }
-            else
-            {
-                player.RemoveComponent<WaitLogoutComponent>();
-                session.AddComponent<SessionPlayerComponent>().Player = player;
-                player.GetComponent<PlayerSessionComponent>().Session = session;
-            }
-
+            player.RoleId = grant.RoleId;
+            player.Admission = grant.Admission;
+            PlayerSessionComponent owner = player.GetComponent<PlayerSessionComponent>();
+            session.RemoveComponent<SessionAcceptTimeoutComponent>();
+            binding = session.AddComponent<SessionPlayerComponent>();
+            binding.Player = player;
+            binding.LoginKey = loginKey;
+            owner.Session = session;
             response.PlayerId = player.Id;
-            await ETTask.CompletedTask;
         }
     }
 }

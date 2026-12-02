@@ -17,7 +17,11 @@
   },
   "dependencies": {
     "cn.etetet.core": "4.0.0",
+    "cn.etetet.db": "4.0.0",
+    "cn.etetet.startconfig": "2.0.1",
     "cn.etetet.config": "4.0.0",
+    "cn.etetet.actorlocation": "2.0.1",
+    "cn.etetet.login": "2.0.1",
     "cn.etetet.map": "1.0.0",
     "cn.etetet.proto": "4.0.0",
     "cn.etetet.unit": "4.0.0"

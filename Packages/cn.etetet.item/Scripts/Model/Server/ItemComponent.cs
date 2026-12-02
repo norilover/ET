@@ -19,5 +19,15 @@ namespace ET.Server
         /// </summary>
         [BsonIgnore]
         public List<EntityRef<Item>> SlotItems = new();
+
+        // 当前同步业务回调收集的最终变化。迁服和 BSON 快照只带已提交数据。
+        [BsonIgnore]
+        public MongoDB.Bson.BsonDocument PendingItemChanges;
+
+        [BsonIgnore]
+        public bool AcceptItemChanges;
+
+        [BsonIgnore]
+        public int CapacityBeforeOperation;
     }
 }

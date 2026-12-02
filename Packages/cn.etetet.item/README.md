@@ -133,26 +133,12 @@ if (item != null && !item.IsDisposed)
 
 ### 客户端请求
 ```csharp
-// 客户端请求使用物品（通过ItemId）
-C2M_UseItem request = C2M_UseItem.Create();
-request.ItemId = item.Id; // 使用ItemId而非SlotIndex
-request.Count = 1;
-var response = await fiber.Root.GetComponent<ClientSenderComponent>().Call(request);
-
-// 客户端同步背包数据
-C2M_SyncBagData syncRequest = C2M_SyncBagData.Create();
-var syncResponse = await fiber.Root.GetComponent<ClientSenderComponent>().Call(syncRequest);
-
-// 客户端移动/堆叠物品（通过ItemId）
-C2M_MoveItem moveRequest = C2M_MoveItem.Create();
-moveRequest.ItemId = item.Id; // 使用ItemId指定要移动的物品
-moveRequest.ToSlot = 1;        // 目标槽位
-var moveResponse = await fiber.Root.GetComponent<ClientSenderComponent>().Call(moveRequest);
-
-// 客户端整理背包
-C2M_SortBag sortRequest = C2M_SortBag.Create();
-var sortResponse = await fiber.Root.GetComponent<ClientSenderComponent>().Call(sortRequest);
-// 整理后，相同ConfigId的物品会自动堆叠并按ConfigId排序
+// 同步后使用服务端版本。每个新的玩家意图创建一个 token，超时重试保留同一个 token 和原参数。
+var bag = fiber.Root.GetComponent<Client.ItemComponent>();
+await ItemJournalClient.Sync(bag);
+var token = ItemJournalClient.NewOperation(bag);
+var result = (M2C_UseItem)await ItemJournalClient.Call(bag, token.Use(item.Id, 1));
+// 若 RPC 超时，用原 token.Use(item.Id, 1) 再次调用。下一次有意购买或使用需新建 token。
 
 // 客户端通过槽位获取物品
 ItemComponent itemComponent = scene.GetComponent<Client.ItemComponent>();
@@ -291,17 +277,9 @@ if (itemById != null)
 ### 使用示例
 
 ```csharp
-// 服务端调用
-ItemComponent itemComponent = unit.GetComponent<Server.ItemComponent>();
-int errorCode = ItemHelper.SortBag(itemComponent);
-if (errorCode == ErrorCode.ERR_Success)
-{
-    // 整理成功
-}
-
-// 客户端请求
-C2M_SortBag request = C2M_SortBag.Create();
-var response = await fiber.Root.GetComponent<ClientSenderComponent>().Call(request);
+var bag = fiber.Root.GetComponent<Client.ItemComponent>();
+var token = ItemJournalClient.NewOperation(bag);
+var response = (M2C_SortBag)await ItemJournalClient.Call(bag, token.Sort());
 ```
 
 ### 整理效果示例

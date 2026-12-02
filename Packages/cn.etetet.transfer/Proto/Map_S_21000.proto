@@ -20,6 +20,7 @@ message A2MapManager_GetMapResponse // IResponse
 	string MapName = 4;
 	int64 MapId = 5;
 	ActorId MapActorId = 6;
+	int64 ReservationId = 7;
 }
 
 // ResponseType A2MapManager_NotifyPlayerAlreadyEnterMapResponse
@@ -30,6 +31,7 @@ message A2MapManager_NotifyPlayerAlreadyEnterMapRequest // IRequest
 	int64 MapId = 3;
 	int64 UnitId = 4;
 	int64 PreMapCopyId = 5;
+	int64 ReservationId = 6;
 }
 
 message A2MapManager_NotifyPlayerAlreadyEnterMapResponse // IResponse
@@ -61,6 +63,7 @@ message Map2MapManager_LogoutRequest // IRequest
 	string MapName = 2;
 	int64 UnitId = 3;
 	int64 MapId = 4;
+	int64 ReservationId = 5;
 }
 
 message Map2MapManager_LogoutResponse // IResponse

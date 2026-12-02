@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Net;
 
 namespace ET.Server
@@ -14,6 +14,7 @@ namespace ET.Server
             root.AddComponent<MailBoxComponent, int>(MailBoxType.UnOrderedMessage);
             root.AddComponent<TimerComponent>();
             root.AddComponent<CoroutineLockComponent>();
+            root.AddComponent<DBManagerComponent>();
             root.AddComponent<ProcessInnerSender>();
             root.AddComponent<MessageSender>();
             UnitComponent unitComponent = root.AddComponent<UnitComponent>();

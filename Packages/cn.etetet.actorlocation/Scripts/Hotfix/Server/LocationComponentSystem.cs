@@ -482,7 +482,10 @@ namespace ET.Server
                 }
 
                 Dictionary<int, LocationTypeState> snapshot = CreateStatesSnapshot(locationInfo);
-                if (self.IsExpiredLock(state))
+                // 拒绝回包可能晚于租期。只要令牌与源 Actor 仍精确匹配，允许删除已废弃路由。
+                bool retiringOriginalOwner = newActorId == default && lockToken != 0 && state.LockToken == lockToken &&
+                        state.ActorId == oldActorId;
+                if (self.IsExpiredLock(state) && !retiringOriginalOwner)
                 {
                     state.LockToken = default;
                     state.LockExpireTime = default;
@@ -528,13 +531,26 @@ namespace ET.Server
                 Log.Info(
                     $"location unlock type: {locationType} key: {key} actorId: {oldActorId} newActorId: {newActorId} lockToken: {lockToken}");
 
-                state.ActorId = newActorId;
-                state.LockToken = default;
-                state.LockExpireTime = default;
-                locationInfo.TypeStates[locationType] = state;
-
                 try
                 {
+                    // default 表示目标已明确拒绝接管，且源 Unit 已被移除。令牌和旧 ActorId 已在上方核对。
+                    if (newActorId == default)
+                    {
+                        locationInfo.TypeStates.Remove(locationType);
+                        if (locationInfo.TypeStates.Count == 0)
+                        {
+                            self.RemoveCachedInfo(key);
+                            await self.RemoveInfoFromDB(key);
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        state.ActorId = newActorId;
+                        state.LockToken = default;
+                        state.LockExpireTime = default;
+                        locationInfo.TypeStates[locationType] = state;
+                    }
                     await self.SaveInfoToDB(locationInfo);
                 }
                 catch

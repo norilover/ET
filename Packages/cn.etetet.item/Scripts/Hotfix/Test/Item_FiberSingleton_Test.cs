@@ -12,9 +12,10 @@ namespace ET.Test
             await using TestFiberScope scope = await TestFiberScope.Create(context.Fiber, SceneType.TestCase, nameof(Item_FiberSingleton_Test));
             Fiber testFiber = scope.TestFiber;
 
-            Fiber robot = await TestHelper.CreateRobot(testFiber, "Client");
+            Fiber robot = await TestHelper.CreateRobot(testFiber, $"{nameof(Item_FiberSingleton_Test)}-{IdGenerater.Instance.GenerateId()}");
             Unit unit = TestHelper.GetServerUnit(testFiber, robot);
             ItemComponent itemComponent = unit.GetComponent<ItemComponent>();
+            EntityRef<ItemComponent> itemRef = itemComponent;
             Fiber itemFiber = unit.Fiber();
             ItemConfig globalConfig = itemFiber.GetSingleton<ItemConfigCategory>().Get(10001);
             ItemConfigCategory mockCategory = new ItemConfigCategory(new Dictionary<int, ItemConfig>
@@ -25,7 +26,8 @@ namespace ET.Test
             itemFiber.AddSingleton(mockCategory);
             try
             {
-                ItemHelper.AddItem(itemComponent, 10001, 120, ItemChangeReason.QuestReward);
+                await Item_AddStack_Test.GrantTestItems(unit);
+                itemComponent = itemRef;
 
                 int[] stackCounts = itemComponent.Children.Values
                         .OfType<Item>()

@@ -1,4 +1,4 @@
-﻿
+
 namespace ET.Server
 {
     [MessageHandler(SceneType.MapManager)]
@@ -8,7 +8,7 @@ namespace ET.Server
         {
             MapManagerComponent mapManagerComponent = root.GetComponent<MapManagerComponent>();
             MapCopy mapCopy = mapManagerComponent.GetMap(request.MapName, request.MapId);
-            mapCopy.AddPlayer(request.UnitId);  // 加入地图
+            mapCopy.AddPlayer(request.UnitId, request.ReservationId);  // 加入地图
             
             MapCopy preMapCopy = mapManagerComponent.GetMap(request.MapName, request.PreMapCopyId);
             if (preMapCopy != null)

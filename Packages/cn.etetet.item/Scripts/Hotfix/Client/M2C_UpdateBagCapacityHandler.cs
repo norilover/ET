@@ -12,7 +12,12 @@ namespace ET.Client
                 return;
             }
 
+            EntityRef<ItemComponent> bagRef = itemComponent;
+            if (!await ItemJournalClient.AcceptNotice(itemComponent, message.Version, message.Sequence, message.TotalChanges)) return;
+            itemComponent = bagRef;
+            if (itemComponent == null) return;
             itemComponent.SetCapacity(message.Capacity);
+            ItemJournalClient.Applied(itemComponent, message.Version, message.Sequence, message.TotalChanges);
 
             await ETTask.CompletedTask;
         }

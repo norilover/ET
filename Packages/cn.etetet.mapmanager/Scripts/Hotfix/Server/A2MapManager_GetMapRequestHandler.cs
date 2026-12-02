@@ -1,4 +1,4 @@
-﻿
+
 namespace ET.Server
 {
     [MessageHandler(SceneType.MapManager)]
@@ -11,7 +11,7 @@ namespace ET.Server
             MapCopy mapCopy = await mapManagerComponent.GetMapAsync(request.MapName, request.MapId);
 
             root = rootRef;
-            mapCopy.AddWaitPlayer(request.UnitId);  // 加入等待进入列表
+            response.ReservationId = mapCopy.AddWaitPlayer(request.UnitId);  // 加入等待进入列表
             response.MapName = request.MapName;
             response.MapId = mapCopy.Id;
             response.MapActorId = new ActorId(root.GetSingleton<AddressSingleton>().InnerAddress, new FiberInstanceId(mapCopy.FiberId, 1));

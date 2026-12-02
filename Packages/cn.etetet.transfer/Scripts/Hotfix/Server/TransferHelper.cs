@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System;
 using System.Linq;
 using MongoDB.Bson;
 
@@ -50,46 +50,122 @@ namespace ET.Server
             string mapManagerName = serviceDiscoveryProxy.GetBySceneTypeAndZone(SceneType.MapManager, root.Zone())[0].SceneName;
             A2MapManager_GetMapResponse mapResponse = await serviceDiscoveryProxy.Call(mapManagerName, mapRequest) as A2MapManager_GetMapResponse;
             
-            //2. 传送
-            unit = unitRef;
-            await Transfer(unit, mapResponse.MapActorId, changeScene);
+            if (mapResponse.ReservationId == 0)
+            {
+                throw new InvalidOperationException("Map manager returned no reservation id.");
+            }
+            root = rootRef;
+            string sourceMap = root.Name.GetSceneConfigName();
+            long sourceCopyId = root.Id;
+            bool cancelReservation = true;
+            bool sourceRemoved = false;
+            try
+            {
+                unit = unitRef;
+                ActorId oldActorId = unit.GetActorId();
+                root = rootRef;
+                long token = await root.GetComponent<LocationProxyComponent>().LockWithToken(LocationType.Unit, unitId, oldActorId);
+                try
+                {
+                    unit = unitRef;
+                    await ItemJournalExecutor.FreezeForTransfer(unit);
+                }
+                catch
+                {
+                    root = rootRef;
+                    await root.GetComponent<LocationProxyComponent>()
+                            .UnLockWithRetry(LocationType.Unit, unitId, oldActorId, oldActorId, token);
+                    throw;
+                }
 
+                unit = unitRef;
+                M2M_UnitTransferRequest transfer;
+                try
+                {
+                    transfer = DetachUnit(unit, mapResponse.MapActorId, oldActorId, changeScene);
+                }
+                catch
+                {
+                    // 构造消息时可能已移除部分运行时组件；在投递前终止这个残缺的登录实例。
+                    unit = unitRef;
+                    unit?.Dispose();
+                    sourceRemoved = true;
+                    root = rootRef;
+                    await root.GetComponent<LocationProxyComponent>()
+                            .UnLockWithRetry(LocationType.Unit, unitId, oldActorId, default, token);
+                    throw;
+                }
 
-            //3. 通知副本，玩家已经传送进入副本
-            A2MapManager_NotifyPlayerAlreadyEnterMapRequest a2MapManagerNotifyPlayerAlreadyEnterMapRequest = A2MapManager_NotifyPlayerAlreadyEnterMapRequest.Create();
-            a2MapManagerNotifyPlayerAlreadyEnterMapRequest.MapName = mapResponse.MapName;
-            a2MapManagerNotifyPlayerAlreadyEnterMapRequest.UnitId = unitId;
-            a2MapManagerNotifyPlayerAlreadyEnterMapRequest.MapId = mapResponse.MapId;
-            
-            serviceDiscoveryProxy = serviceDiscoveryProxyRef;
-            await serviceDiscoveryProxy.Call(mapManagerName, a2MapManagerNotifyPlayerAlreadyEnterMapRequest);
+                // 从投递开始，网络超时或通用 RPC 错误都无法证明目标没有接管。
+                cancelReservation = false;
+                root = rootRef;
+                M2M_UnitTransferResponse target;
+                try
+                {
+                    target = (M2M_UnitTransferResponse)await root.GetComponent<MessageSender>().Call(mapResponse.MapActorId, transfer);
+                }
+                catch (RpcException e) when (e.Error == ErrorCode.ERR_TransferTargetRejected)
+                {
+                    cancelReservation = true;
+                    sourceRemoved = true;
+                    root = rootRef;
+                    await root.GetComponent<LocationProxyComponent>()
+                            .UnLockWithRetry(LocationType.Unit, unitId, oldActorId, default, token);
+                    throw;
+                }
+
+                if (target.Error != ErrorCode.ERR_Success || target.NewActorId == default)
+                {
+                    throw new InvalidOperationException($"Transfer has no confirmed destination: {unitId}");
+                }
+                root = rootRef;
+                await root.GetComponent<LocationProxyComponent>()
+                        .UnLockWithRetry(LocationType.Unit, unitId, oldActorId, target.NewActorId, token);
+
+                var entered = A2MapManager_NotifyPlayerAlreadyEnterMapRequest.Create();
+                entered.UnitId = unitId;
+                entered.MapName = mapResponse.MapName;
+                entered.MapId = mapResponse.MapId;
+                entered.ReservationId = mapResponse.ReservationId;
+                serviceDiscoveryProxy = serviceDiscoveryProxyRef;
+                await serviceDiscoveryProxy.Call(mapManagerName, entered);
+            }
+            finally
+            {
+                if (cancelReservation)
+                {
+                    var cancel = Map2MapManager_LogoutRequest.Create();
+                    cancel.UnitId = unitId;
+                    cancel.MapName = mapResponse.MapName;
+                    cancel.MapId = mapResponse.MapId;
+                    cancel.ReservationId = mapResponse.ReservationId;
+                    serviceDiscoveryProxy = serviceDiscoveryProxyRef;
+                    await serviceDiscoveryProxy.Call(mapManagerName, cancel);
+                    if (sourceRemoved)
+                    {
+                        // 首次登录的 GateMap 不属于任何副本；管理器对不存在的源副本幂等返回。
+                        var left = Map2MapManager_LogoutRequest.Create();
+                        left.UnitId = unitId;
+                        left.MapName = sourceMap;
+                        left.MapId = sourceCopyId;
+                        left.ReservationId = 0;
+                        serviceDiscoveryProxy = serviceDiscoveryProxyRef;
+                        await serviceDiscoveryProxy.Call(mapManagerName, left);
+                    }
+                }
+            }
         }
 
-        private static async ETTask Transfer(Unit unit, ActorId mapActorId, bool changeScene)
+        private static M2M_UnitTransferRequest DetachUnit(Unit unit, ActorId mapActorId, ActorId oldActorId, bool changeScene)
         {
-            EntityRef<Unit> unitRef = unit;
-            long unitId = unit.Id;
-            Log.Debug("start transfer1 unit: " + unitId + ", mapActorId: " + mapActorId + ", changeScene: " + changeScene);
-            
-            Scene root = unit.Root();
-            EntityRef<Scene> rootRef = root;
-            
-            ActorId oldActorId = unit.GetActorId();
-            //2. location加锁
-            long locationLockToken = await root.GetComponent<LocationProxyComponent>()
-                    .LockWithToken(LocationType.Unit, unitId, oldActorId);
-            
-            // 先从AOI中移除
-            unit = unitRef;
             unit.RemoveComponent<AOIEntity>();
 
-            ActorId newActorId = default;
+            Scene root = unit.Root();
             M2M_UnitTransferRequest request = M2M_UnitTransferRequest.Create();
             request.OldActorId = oldActorId;
             request.ChangeScene = changeScene;
             
             // 同一个进程
-            root = rootRef;
             if (mapActorId.Address == root.GetSingleton<AddressSingleton>().InnerAddress)
             {
                 foreach (Entity entity in unit.Components.Values.ToArray())
@@ -126,19 +202,7 @@ namespace ET.Server
                 unit.GetParent<UnitComponent>().Remove(unit.Id);
             }
 
-            Log.Debug("start transfer2 unit: " + unitId + ", mapActorId: " + mapActorId + ", changeScene: " + changeScene);
-            //4. 传送到副本
-            root = rootRef;
-            M2M_UnitTransferResponse response = await root.GetComponent<MessageSender>().Call(mapActorId, request) as M2M_UnitTransferResponse;
-            newActorId = response.NewActorId;
-            Log.Debug("start transfer3 unit: " + unitId + ", mapActorId: " + mapActorId + ", changeScene: " + changeScene);
-
-            root = rootRef;
-            //5. 解锁location，可以接收发给Unit的消息
-            await root.GetComponent<LocationProxyComponent>()
-                    .UnLock(LocationType.Unit, unitId, oldActorId, newActorId, locationLockToken);
-            
-            Log.Debug("start transfer4 unit: " + unitId + ", mapActorId: " + mapActorId + ", changeScene: " + changeScene);
+            return request;
         }
     }
 }

@@ -13,6 +13,9 @@ namespace ET.Client
         [EntitySystem]
         private static void Awake(this ItemComponent self)
         {
+            self.HasJournalSnapshot = false;
+            self.JournalVersion = 0;
+            self.ReceivedChanges = 0;
             self.SlotItems.Clear();
             self.SetCapacity(100); // 默认背包容量100
         }
@@ -50,6 +53,11 @@ namespace ET.Client
                     // 如果槽位改变，需要更新槽位映射
                     if (item.SlotIndex != slotIndex)
                     {
+                        // 交换时旧槽位可能已经收到对方物品的通知。
+                        if (self.GetItemBySlot(item.SlotIndex) == item)
+                        {
+                            self.ClearSlot(item.SlotIndex);
+                        }
                         self.SetSlotItem(slotIndex, item);
                     }
                     
@@ -79,6 +87,8 @@ namespace ET.Client
                 return;
             }
 
+            if (capacity < self.SlotItems.Count)
+                self.SlotItems.RemoveRange(capacity, self.SlotItems.Count - capacity);
             self.Capacity = capacity;
             EnsureSlotContainerSize(self, capacity);
         }

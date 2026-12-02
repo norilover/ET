@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Unity.Mathematics;
 
 namespace ET.Server
@@ -30,6 +30,24 @@ namespace ET.Server
                 }
             }
 
+            EntityRef<Unit> incomingRef = unit;
+            EntityRef<Scene> sceneRef = scene;
+            try
+            {
+                await ItemJournalExecutor.Adopt(unit);
+            }
+            catch (Exception e)
+            {
+                unit = incomingRef;
+                unit?.Dispose();
+                // 此响应确认目标地图绝不会发布该 Unit，即便 Mongo 接管命令本身曾超时。
+                Log.Error(e);
+                response.Error = ErrorCode.ERR_TransferTargetRejected;
+                response.Message = "Destination discarded the incoming unit before publication.";
+                return;
+            }
+            unit = incomingRef;
+            scene = sceneRef;
             unit.AddComponent<TurnComponent>();
             unit.AddComponent<MoveComponent>();
             unit.AddComponent<PathfindingComponent, string>(scene.Name.GetSceneConfigName());

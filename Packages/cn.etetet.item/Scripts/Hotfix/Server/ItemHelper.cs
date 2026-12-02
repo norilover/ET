@@ -13,6 +13,7 @@ namespace ET.Server
         /// </summary>
         public static void SetCapacity(ItemComponent self, int capacity)
         {
+            ItemJournalCodec.RequireMutation(self);
             self.SetCapacity(capacity);
             NotifyCapacityChange(self);
         }
@@ -27,6 +28,7 @@ namespace ET.Server
         /// <returns>是否添加成功</returns>
         public static void AddItem(ItemComponent self, int configId, int count, ItemChangeReason reason)
         {
+            ItemJournalCodec.RequireMutation(self);
             if (count <= 0)
             {
                 throw new Exception("invalid item count");
@@ -42,6 +44,16 @@ namespace ET.Server
             Log.Debug($"add item: configId={configId}, count={count}, reason={reason}");
 
             int maxStack = itemConfig.MaxStack;
+            if (maxStack <= 0) throw new InvalidOperationException($"invalid stack size: {configId}");
+            long space = 0;
+            for (int i = 0; i < self.Capacity && space < count; ++i)
+            {
+                Item current = self.SlotItems[i];
+                if (current == null) space += maxStack;
+                else if (current.ConfigId == configId) space += Math.Max(0, maxStack - current.Count);
+            }
+            if (space < count) throw new InvalidOperationException("bag is full");
+
             int remainCount = count;
             List<long> updatedItemIds = new();
 
@@ -111,6 +123,7 @@ namespace ET.Server
         /// <returns>是否移除成功</returns>
         public static bool RemoveItem(ItemComponent self, int configId, int count, ItemChangeReason reason)
         {
+            ItemJournalCodec.RequireMutation(self);
             if (count <= 0)
             {
                 return false;
@@ -181,6 +194,7 @@ namespace ET.Server
         /// <returns>是否移除成功</returns>
         public static bool RemoveItemById(ItemComponent self, long itemId, ItemChangeReason reason)
         {
+            ItemJournalCodec.RequireMutation(self);
             Item item = self.GetItemById(itemId);
             if (item == null)
             {
@@ -208,6 +222,7 @@ namespace ET.Server
         /// <returns>是否移除成功</returns>
         public static Item RemoveItemByIdNoDispose(ItemComponent self, long itemId, ItemChangeReason reason)
         {
+            ItemJournalCodec.RequireMutation(self);
             Item item = self.GetItemById(itemId);
             if (item == null)
             {
@@ -248,6 +263,7 @@ namespace ET.Server
         /// </summary>
         public static void NotifyItemUpdate(ItemComponent self, Item item)
         {
+            if (ItemJournalCodec.RecordItem(self, item, item.Count)) return;
             Unit unit = self.GetParent<Unit>();
 
             M2C_UpdateItem message = M2C_UpdateItem.Create();
@@ -264,6 +280,7 @@ namespace ET.Server
         /// </summary>
         public static void NotifyItemRemove(ItemComponent self, Item item)
         {
+            if (ItemJournalCodec.RecordItem(self, item, 0)) return;
             Unit unit = self.GetParent<Unit>();
 
             M2C_UpdateItem message = M2C_UpdateItem.Create();
@@ -280,6 +297,7 @@ namespace ET.Server
         /// </summary>
         public static void NotifyCapacityChange(ItemComponent self)
         {
+            if (ItemJournalCodec.RecordCapacity(self)) return;
             Unit unit = self.GetParent<Unit>();
 
             M2C_UpdateBagCapacity message = M2C_UpdateBagCapacity.Create();
@@ -297,6 +315,7 @@ namespace ET.Server
         /// <returns>错误码，0表示成功</returns>
         public static int MoveItem(ItemComponent self, long itemId, int toSlot)
         {
+            ItemJournalCodec.RequireMutation(self);
             // 验证槽位索引
             if (toSlot < 0 || toSlot >= self.Capacity)
             {
@@ -418,15 +437,12 @@ namespace ET.Server
         /// <returns>错误码，0表示成功</returns>
         public static int SortBag(ItemComponent self)
         {
+            ItemJournalCodec.RequireMutation(self);
             Log.Debug($"sort bag: reason={ItemChangeReason.SortBag}");
 
             ItemConfigCategory itemConfigCategory = self.Fiber().GetSingleton<ItemConfigCategory>();
-            Unit unit = self.GetParent<Unit>();
-
-            // 第一步：收集所有物品信息，按ConfigId分组统计数量
+            // 先验证完整的整理结果能够容纳，再替换旧物品。
             Dictionary<int, int> configIdToCount = new();
-            List<(long itemId, int slotIndex)> oldItemInfos = new();
-
             for (int i = 0; i < self.SlotItems.Count; ++i)
             {
                 Item item = self.SlotItems[i];
@@ -435,56 +451,48 @@ namespace ET.Server
                     continue;
                 }
 
-                configIdToCount.TryAdd(item.ConfigId, 0);
-
-                configIdToCount[item.ConfigId] += item.Count;
-                oldItemInfos.Add((item.Id, item.SlotIndex));
+                configIdToCount.TryGetValue(item.ConfigId, out int total);
+                configIdToCount[item.ConfigId] = checked(total + item.Count);
             }
 
-            // 第二步：先通知客户端清空所有旧槽位
-            foreach ((long itemId, int slotIndex) in oldItemInfos)
+            long requiredSlots = 0;
+            Dictionary<int, int> stackLimits = new();
+            foreach (var pair in configIdToCount)
             {
-                M2C_UpdateItem clearMessage = M2C_UpdateItem.Create();
-                clearMessage.ItemId = itemId;
-                clearMessage.SlotIndex = slotIndex;
-                clearMessage.ConfigId = 0;
-                clearMessage.Count = 0;
-                MapMessageHelper.NoticeClient(unit, clearMessage, NoticeType.Self);
+                ItemConfig config = itemConfigCategory.Get(pair.Key);
+                if (config == null || config.MaxStack <= 0 || pair.Value <= 0)
+                {
+                    return ErrorCode.ERR_ItemCannotStack;
+                }
+                requiredSlots += ((long)pair.Value + config.MaxStack - 1) / config.MaxStack;
+                stackLimits.Add(pair.Key, config.MaxStack);
             }
+            if (requiredSlots > self.Capacity) return ErrorCode.ERR_ItemCannotStack;
 
-            // 第三步：清空所有槽位，并销毁旧物品
+            // 删除和新增都通过相同的记录入口，失败时不发布半个整理结果。
             for (int i = 0; i < self.SlotItems.Count; ++i)
             {
                 Item item = self.SlotItems[i];
-                item?.Dispose();
+                if (item != null)
+                {
+                    NotifyItemRemove(self, item);
+                    item.Dispose();
+                }
             }
 
-            // 第四步：按ConfigId排序，重新创建物品堆, 相同ConfigId的物品尽量堆叠在一起, 不排序的话可能每次整理结果都不一样
+            // 按配置 ID 稳定排序和堆叠。
             List<int> sortedConfigIds = new(configIdToCount.Keys);
             sortedConfigIds.Sort();
 
             int currentSlot = 0;
             foreach (int configId in sortedConfigIds)
             {
-                ItemConfig itemConfig = itemConfigCategory.Get(configId);
-                if (itemConfig == null)
-                {
-                    Log.Error($"item config not found: {configId}");
-                    continue;
-                }
-
-                int maxStack = itemConfig.MaxStack;
+                int maxStack = stackLimits[configId];
                 int remainCount = configIdToCount[configId];
 
                 // 创建物品堆，每堆最多maxStack个
                 while (remainCount > 0)
                 {
-                    if (currentSlot >= self.Capacity)
-                    {
-                        Log.Error("bag is full during sorting, this should not happen");
-                        break;
-                    }
-
                     int stackCount = System.Math.Min(remainCount, maxStack);
 
                     Item newItem = self.AddChild<Item>();
@@ -498,7 +506,7 @@ namespace ET.Server
                 }
             }
 
-            // 第五步：通知客户端新物品
+            // 登记新物品。
             for (int i = 0; i < self.SlotItems.Count; ++i)
             {
                 Item item = self.SlotItems[i];

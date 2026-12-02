@@ -12,6 +12,10 @@ namespace ET.Client
         /// 背包容量
         /// </summary>
         public int Capacity;
+        public long JournalSession;
+        public bool HasJournalSnapshot;
+        public long JournalVersion;
+        public int ReceivedChanges;
         
         /// <summary>
         /// 背包槽位列表（索引对应槽位号，值为物品EntityRef）

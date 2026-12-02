@@ -12,6 +12,15 @@ namespace ET.Server
                 return;
             }
 
+            if (request.ReservationId != 0)
+            {
+                // 取消候场不影响已进入副本的玩家，也不删除后续新预约。
+                if (mapCopy.WaitEnterPlayer.TryGetValue(request.UnitId, out long pending) && pending == request.ReservationId)
+                {
+                    mapCopy.WaitEnterPlayer.Remove(request.UnitId);
+                }
+                return;
+            }
             mapCopy.Players.Remove(request.UnitId);
             
             await ETTask.CompletedTask;

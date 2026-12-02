@@ -8,6 +8,8 @@ message C2M_UseItem // ILocationRequest
 	int32 RpcId = 1;
 	int64 ItemId = 2; // 物品ID
 	int32 Count = 3; // 使用数量
+	int64 ExpectedVersion = 4;
+	string OperationId = 5;
 }
 
 message M2C_UseItem // ILocationResponse
@@ -15,6 +17,7 @@ message M2C_UseItem // ILocationResponse
 	int32 RpcId = 1;
 	int32 Error = 2;
 	string Message = 3;
+	int64 Version = 4;
 }
 
 // 物品信息
@@ -40,6 +43,7 @@ message M2C_SyncBagData // ILocationResponse
 	string Message = 3;
 	int32 Capacity = 4; // 背包容量
 	repeated ItemData Items = 5; // 物品列表
+	int64 Version = 6;
 }
 
 // 更新物品通知（服务器推送）
@@ -49,12 +53,18 @@ message M2C_UpdateItem // IMessage
 	int32 SlotIndex = 2; // 槽位索引
 	int32 ConfigId = 3; // 物品配置ID
 	int32 Count = 4; // 物品数量
+	int64 Version = 5;
+	int32 Sequence = 6;
+	int32 TotalChanges = 7;
 }
 
 // 背包容量变化通知
 message M2C_UpdateBagCapacity // IMessage
 {
 	int32 Capacity = 1; // 新的背包容量
+	int64 Version = 2;
+	int32 Sequence = 3;
+	int32 TotalChanges = 4;
 }
 
 // 物品移动/交换槽位
@@ -64,6 +74,8 @@ message C2M_MoveItem // ILocationRequest
 	int32 RpcId = 1;
 	int64 ItemId = 2; // 要移动的物品ID
 	int32 ToSlot = 3; // 目标槽位
+	int64 ExpectedVersion = 4;
+	string OperationId = 5;
 }
 
 message M2C_MoveItem // ILocationResponse
@@ -71,6 +83,7 @@ message M2C_MoveItem // ILocationResponse
 	int32 RpcId = 1;
 	int32 Error = 2;
 	string Message = 3;
+	int64 Version = 4;
 }
 
 // 丢弃物品
@@ -80,6 +93,8 @@ message C2M_DiscardItem // ILocationRequest
 	int32 RpcId = 1;
 	int64 ItemId = 2; // 物品ID
 	int32 Count = 3; // 丢弃数量
+	int64 ExpectedVersion = 4;
+	string OperationId = 5;
 }
 
 message M2C_DiscardItem // ILocationResponse
@@ -87,6 +102,7 @@ message M2C_DiscardItem // ILocationResponse
 	int32 RpcId = 1;
 	int32 Error = 2;
 	string Message = 3;
+	int64 Version = 4;
 }
 
 // 整理背包
@@ -94,6 +110,8 @@ message M2C_DiscardItem // ILocationResponse
 message C2M_SortBag // ILocationRequest
 {
 	int32 RpcId = 1;
+	int64 ExpectedVersion = 2;
+	string OperationId = 3;
 }
 
 message M2C_SortBag // ILocationResponse
@@ -101,4 +119,5 @@ message M2C_SortBag // ILocationResponse
 	int32 RpcId = 1;
 	int32 Error = 2;
 	string Message = 3;
+	int64 Version = 4;
 }

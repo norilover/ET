@@ -11,7 +11,14 @@ namespace ET.Client
             ItemComponent itemComponent = scene.GetComponent<ItemComponent>();
 
             // 更新物品数据
+            EntityRef<ItemComponent> bagRef = itemComponent;
+            EntityRef<Scene> sceneRef = scene;
+            if (!await ItemJournalClient.AcceptNotice(itemComponent, message.Version, message.Sequence, message.TotalChanges)) return;
+            itemComponent = bagRef;
+            scene = sceneRef;
+            if (itemComponent == null || scene == null) return;
             itemComponent.UpdateItem(message.ItemId, message.SlotIndex, message.ConfigId, message.Count);
+            ItemJournalClient.Applied(itemComponent, message.Version, message.Sequence, message.TotalChanges);
             
             scene.GetComponent<ObjectWait>().Notify(new Wait_M2C_UpdateItem()
             {

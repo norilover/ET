@@ -5,8 +5,9 @@ namespace ET.Server
 	{
 		protected override async ETTask Run(Scene scene, G2Map_EnterMap request, Map2G_EnterMap response)
 		{
-			// 这里可以从DB中加载Unit
+			// 临时 Unit 沿用登录实例 ID；持久业务数据按稳定 RoleId 访问。
 			Unit unit = UnitFactory.Create(scene, request.PlayerId, request.UnitConfigId);
+			ItemJournalExecutor.PrepareLogin(unit, request.RoleId, request.Admission);
 			unit.AddComponent<UnitGateInfoComponent>().ActorId = request.GateActorId;
 
 			EntityRef<Unit> unitRef = unit;

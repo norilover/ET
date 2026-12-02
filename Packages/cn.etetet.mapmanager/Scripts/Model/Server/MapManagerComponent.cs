@@ -27,7 +27,7 @@ namespace ET.Server
         // 该副本已经进入的所有玩家
         public HashSet<long> Players = new();
         
-        // 等待进入的玩家, key 为玩家id，value为进入副本的时间
+        // 等待进入的玩家，key 为运行时 UnitId，value 为本次预约号。
         public Dictionary<long, long> WaitEnterPlayer = new();
         
         public MapCopyStatus Status = MapCopyStatus.Running;

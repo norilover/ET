@@ -10,7 +10,7 @@ namespace ET.Test
             await using TestFiberScope scope = await TestFiberScope.Create(context.Fiber, SceneType.TestCase, nameof(Item_AddStack_Test));
             Fiber testFiber = scope.TestFiber;
 
-            Fiber robot = await TestHelper.CreateRobot(testFiber, "Client");
+            Fiber robot = await TestHelper.CreateRobot(testFiber, $"{nameof(Item_AddStack_Test)}-{IdGenerater.Instance.GenerateId()}");
             Scene clientScene = robot.Root;
             
             Unit unit = TestHelper.GetServerUnit(testFiber, robot);
@@ -20,7 +20,16 @@ namespace ET.Test
             EntityRef<Server.ItemComponent> serverItemRef = serverItem;
             EntityRef<Client.ItemComponent> clientItemRef = clientItem;
             
-            ItemHelper.AddItem(serverItem, 10001, 120, ItemChangeReason.QuestReward);
+            EntityRef<Unit> unitRef = unit;
+            EntityRef<Scene> clientSceneRef = clientScene;
+            await ItemJournalClient.Sync(clientItem);
+            clientScene = clientSceneRef;
+            unit = unitRef;
+            ETTask notices = WaitForTwoStacks(clientScene.GetComponent<ObjectWait>());
+            await GrantTestItems(unit);
+            await notices;
+            serverItem = serverItemRef;
+            clientItem = clientItemRef;
             
             if (serverItem.GetItemCount(10001) != 120)
             {
@@ -31,15 +40,6 @@ namespace ET.Test
             {
                 return ErrorCode.ERR_ItemAddFailed;
             }
-
-            EntityRef<Scene> clientSceneRef = clientScene;
-            
-            // 预计收到两个M2C_UpdateItem的消息
-            await clientScene.GetComponent<ObjectWait>().Wait<Wait_M2C_UpdateItem>();
-            clientScene = clientSceneRef;
-            await clientScene.GetComponent<ObjectWait>().Wait<Wait_M2C_UpdateItem>();
-            serverItem = serverItemRef;
-            clientItem = clientItemRef;
 
             if (clientItem.GetItemCount(10001) != 120)
             {
@@ -84,6 +84,29 @@ namespace ET.Test
             }
 
             return ErrorCode.ERR_Success;
+        }
+
+        private static async ETTask WaitForTwoStacks(ObjectWait wait)
+        {
+            EntityRef<ObjectWait> waitRef = wait;
+            await wait.Wait<Wait_M2C_UpdateItem>();
+            wait = waitRef;
+            await wait.Wait<Wait_M2C_UpdateItem>();
+        }
+
+        internal static async ETTask GrantTestItems(Unit unit)
+        {
+            long version = unit.GetComponent<RoleJournalComponent>()?.Version ?? 0;
+            var result = await ItemJournalExecutor.Execute(unit, version, System.Guid.NewGuid().ToString("N"),
+                "test:grant:10001:120", bag =>
+                {
+                    ItemHelper.AddItem(bag, 10001, 120, ItemChangeReason.QuestReward);
+                    return ErrorCode.ERR_Success;
+                });
+            if (result.Error != ErrorCode.ERR_Success)
+            {
+                throw new System.InvalidOperationException($"test item grant failed: {result.Error}");
+            }
         }
     }
 }

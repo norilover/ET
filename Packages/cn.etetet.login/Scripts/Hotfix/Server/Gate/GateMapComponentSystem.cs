@@ -6,18 +6,11 @@ namespace ET.Server
         [EntitySystem]
         private static void Destroy(this GateMapComponent self)
         {
-
         }
-        
+
         [EntitySystem]
         private static void Awake(this GateMapComponent self)
         {
-
-        }
-
-        public static async ETTask Create(this GateMapComponent self, long id)
-        {
-            self.Fiber = await self.Fiber().CreateFiber(id, SceneType.Map, $"GateMap@{id}");
         }
     }
 }

@@ -26,6 +26,10 @@ namespace ET
         /// </summary>
         [MemoryPackOrder(2)]
         public int Count { get; set; }
+        [MemoryPackOrder(3)]
+        public long ExpectedVersion { get; set; }
+        [MemoryPackOrder(4)]
+        public string OperationId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -47,6 +51,8 @@ namespace ET
         public int Error { get; set; }
         [MemoryPackOrder(2)]
         public string Message { get; set; }
+        [MemoryPackOrder(3)]
+        public long Version { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -134,6 +140,8 @@ namespace ET
         [MemoryPackOrder(4)]
         public List<ItemData> Items { get; set; } = new();
 
+        [MemoryPackOrder(5)]
+        public long Version { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -170,6 +178,12 @@ namespace ET
         /// </summary>
         [MemoryPackOrder(3)]
         public int Count { get; set; }
+        [MemoryPackOrder(4)]
+        public long Version { get; set; }
+        [MemoryPackOrder(5)]
+        public int Sequence { get; set; }
+        [MemoryPackOrder(6)]
+        public int TotalChanges { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -191,6 +205,12 @@ namespace ET
         /// </summary>
         [MemoryPackOrder(0)]
         public int Capacity { get; set; }
+        [MemoryPackOrder(1)]
+        public long Version { get; set; }
+        [MemoryPackOrder(2)]
+        public int Sequence { get; set; }
+        [MemoryPackOrder(3)]
+        public int TotalChanges { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -220,6 +240,10 @@ namespace ET
         /// </summary>
         [MemoryPackOrder(2)]
         public int ToSlot { get; set; }
+        [MemoryPackOrder(3)]
+        public long ExpectedVersion { get; set; }
+        [MemoryPackOrder(4)]
+        public string OperationId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -241,6 +265,8 @@ namespace ET
         public int Error { get; set; }
         [MemoryPackOrder(2)]
         public string Message { get; set; }
+        [MemoryPackOrder(3)]
+        public long Version { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -270,6 +296,10 @@ namespace ET
         /// </summary>
         [MemoryPackOrder(2)]
         public int Count { get; set; }
+        [MemoryPackOrder(3)]
+        public long ExpectedVersion { get; set; }
+        [MemoryPackOrder(4)]
+        public string OperationId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -291,6 +321,8 @@ namespace ET
         public int Error { get; set; }
         [MemoryPackOrder(2)]
         public string Message { get; set; }
+        [MemoryPackOrder(3)]
+        public long Version { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -310,6 +342,10 @@ namespace ET
 
         [MemoryPackOrder(0)]
         public int RpcId { get; set; }
+        [MemoryPackOrder(1)]
+        public long ExpectedVersion { get; set; }
+        [MemoryPackOrder(2)]
+        public string OperationId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -331,6 +367,8 @@ namespace ET
         public int Error { get; set; }
         [MemoryPackOrder(2)]
         public string Message { get; set; }
+        [MemoryPackOrder(3)]
+        public long Version { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
