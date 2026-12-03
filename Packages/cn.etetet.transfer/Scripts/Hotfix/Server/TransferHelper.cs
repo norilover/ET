@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using MongoDB.Bson;
 
@@ -33,7 +33,6 @@ namespace ET.Server
         private static async ETTask Transfer(Unit unit, string mapName, long mapId)
         {
             Scene root = unit.Root();
-            EntityRef<Scene> rootRef = root;
             EntityRef<Unit> unitRef = unit;
             long unitId = unit.Id;
             
@@ -47,26 +46,57 @@ namespace ET.Server
             mapRequest.MapId = mapId;
             ServiceDiscoveryProxy serviceDiscoveryProxy = root.GetComponent<ServiceDiscoveryProxy>();
             EntityRef<ServiceDiscoveryProxy> serviceDiscoveryProxyRef = serviceDiscoveryProxy;
-            string mapManagerName = serviceDiscoveryProxy.GetBySceneTypeAndZone(SceneType.MapManager, root.Zone())[0].SceneName;
-            A2MapManager_GetMapResponse mapResponse = await serviceDiscoveryProxy.Call(mapManagerName, mapRequest) as A2MapManager_GetMapResponse;
-            
-            //2. 传送
-            unit = unitRef;
-            await Transfer(unit, mapResponse.MapActorId, changeScene);
-
-
+            mapRequest.AllocationId = OperationIdGenerator.NewId();
+            long allocationId = mapRequest.AllocationId;
+            bool durable = unit.GetComponent<MapWriterComponent>() != null;
+            var roles = durable ? GateSessionOwnership.Collection(root) : null;
+            string previousMap = root.Name.GetSceneConfigName();
+            long previousId = previousMap == "GateMap" ? 0 : root.Id;
+            A2MapManager_GetMapResponse mapResponse;
+            try
+            {
+                if (durable)
+                {
+                    allocationId = await DurableTransfer.Reserve(unit, allocationId, mapName, mapId);
+                    mapRequest.AllocationId = allocationId;
+                }
+                serviceDiscoveryProxy = serviceDiscoveryProxyRef;
+                mapResponse = (A2MapManager_GetMapResponse)await MapAllocatorRoute.Call(serviceDiscoveryProxy, mapRequest);
+                unit = unitRef;
+                if (durable)
+                {
+                    if (mapResponse.MapActorId != unit.Root().GetActorId())
+                        await DurableTransfer.Run(unit, mapResponse.MapActorId, changeScene, allocationId);
+                    else
+                        await DurableTransfer.CancelReservation(roles, unitId, allocationId);
+                }
+                else
+                {
+                    await Transfer(unit, mapResponse.MapActorId, changeScene);
+                }
+            }
+            catch (RpcException e) when (!MapAllocatorRoute.IsUnconfirmed(e.Error))
+            {
+                if (durable) await DurableTransfer.CancelReservation(roles, unitId, allocationId);
+                throw;
+            }
             //3. 通知副本，玩家已经传送进入副本
             A2MapManager_NotifyPlayerAlreadyEnterMapRequest a2MapManagerNotifyPlayerAlreadyEnterMapRequest = A2MapManager_NotifyPlayerAlreadyEnterMapRequest.Create();
             a2MapManagerNotifyPlayerAlreadyEnterMapRequest.MapName = mapResponse.MapName;
             a2MapManagerNotifyPlayerAlreadyEnterMapRequest.UnitId = unitId;
             a2MapManagerNotifyPlayerAlreadyEnterMapRequest.MapId = mapResponse.MapId;
+            a2MapManagerNotifyPlayerAlreadyEnterMapRequest.PreMapCopyId = previousMap == mapResponse.MapName && previousId != mapResponse.MapId ? previousId : 0;
             
             serviceDiscoveryProxy = serviceDiscoveryProxyRef;
-            await serviceDiscoveryProxy.Call(mapManagerName, a2MapManagerNotifyPlayerAlreadyEnterMapRequest);
+            if (durable)
+                MapAllocatorRoute.NotifyCommittedMember(serviceDiscoveryProxy, a2MapManagerNotifyPlayerAlreadyEnterMapRequest).Coroutine();
+            else
+                await MapAllocatorRoute.Call(serviceDiscoveryProxy, a2MapManagerNotifyPlayerAlreadyEnterMapRequest);
         }
 
         private static async ETTask Transfer(Unit unit, ActorId mapActorId, bool changeScene)
         {
+
             EntityRef<Unit> unitRef = unit;
             long unitId = unit.Id;
             Log.Debug("start transfer1 unit: " + unitId + ", mapActorId: " + mapActorId + ", changeScene: " + changeScene);

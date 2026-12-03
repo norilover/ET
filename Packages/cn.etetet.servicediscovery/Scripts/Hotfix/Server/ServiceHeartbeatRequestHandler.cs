@@ -39,12 +39,10 @@ namespace ET.Server
                     return;
                 }
 
-                List<ServiceInfoProto> snapshot = await serviceDiscovery.RegisterAgentAsync(request.AgentActorId, request.LocalServices);
+                List<ServiceInfoProto> snapshot = await serviceDiscovery.RegisterAgentAsync(request.AgentActorId, request.LocalServices, request.ReplicaSlot);
                 serviceDiscovery = serviceDiscoveryRef;
-                if (serviceDiscovery == null)
-                {
-                    return;
-                }
+                if (serviceDiscovery == null) return;
+                response.Batch = serviceDiscovery.GetOrAddNotificationBuffer().LastBatch;
 
                 foreach (ServiceInfoProto serviceInfoProto in snapshot)
                 {
@@ -97,7 +95,7 @@ namespace ET.Server
                     return;
                 }
 
-                await serviceDiscovery.UpdateAgentHeartbeatAsync(request.AgentActorId);
+                await serviceDiscovery.UpdateAgentHeartbeatAsync(request.AgentActorId, request.ReplicaSlot);
             }
             catch (Exception e)
             {

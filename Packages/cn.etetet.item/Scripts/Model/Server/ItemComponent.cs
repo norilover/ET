@@ -13,6 +13,12 @@ namespace ET.Server
         /// 背包容量
         /// </summary>
         public int Capacity;
+
+        [BsonIgnore]
+        public bool SuppressNotifications;
+
+        [BsonIgnore]
+        public long CommittedRevision;
         
         /// <summary>
         /// 背包槽位列表（索引对应槽位号，值为物品EntityRef）

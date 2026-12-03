@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -9,6 +9,15 @@ namespace ET
 {
 	public static class NetworkHelper
 	{
+		public static bool IsTransientTransportError(int error)
+		{
+			return error == ErrorCore.ERR_KcpReadWriteTimeout || error == ErrorCore.ERR_KcpConnectTimeout ||
+			       error == ErrorCore.ERR_KcpNotFoundChannel || error == ErrorCore.ERR_SocketCantSend ||
+			       error == ErrorCore.ERR_SocketError || error == (int)SocketError.NetworkReset ||
+			       error == (int)SocketError.NetworkUnreachable || error == (int)SocketError.HostUnreachable ||
+			       error == (int)SocketError.TimedOut || error == (int)SocketError.ConnectionReset;
+		}
+
 		public static string[] GetAddressIPs()
 		{
 			List<string> list = new List<string>();

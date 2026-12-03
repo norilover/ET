@@ -9,22 +9,32 @@ namespace ET
     {
         public static async ETTask<string> Get(string link)
         {
+            return await Get(link, 0);
+        }
+
+        public static async ETTask<string> Get(string link, int timeoutSeconds)
+        {
             try
             {
 #if UNITY_WEBGL // 这里只能限制WEBGL, 因为NetClient Fiber会调用，如果改成UNITY会导致不是在主线程使用
-                UnityEngine.Networking.UnityWebRequest req = UnityEngine.Networking.UnityWebRequest.Get(link);
+                using UnityEngine.Networking.UnityWebRequest req = UnityEngine.Networking.UnityWebRequest.Get(link);
+                if (timeoutSeconds > 0) req.timeout = timeoutSeconds;
                 await req.SendWebRequest();
+                if (timeoutSeconds > 0 && (req.responseCode < 200 || req.responseCode >= 300))
+                    throw new HttpRequestException($"HTTP status {req.responseCode}");
                 return req.downloadHandler.text;
 #else
                 using HttpClient httpClient = new();
-                HttpResponseMessage response =  await httpClient.GetAsync(link);
+                if (timeoutSeconds > 0) httpClient.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+                using HttpResponseMessage response = await httpClient.GetAsync(link);
+                if (timeoutSeconds > 0) response.EnsureSuccessStatusCode();
                 string result = await response.Content.ReadAsStringAsync();
                 return result;
 #endif
             }
             catch (Exception e)
             {
-                throw new Exception($"http request fail: {link.Substring(0,link.IndexOf('?'))}\n{e}");
+                throw new HttpRequestException($"HTTP request failed: {link.Split('?')[0]}", e);
             }
         }
     }

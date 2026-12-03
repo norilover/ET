@@ -19,6 +19,14 @@ namespace ET.Server
             // 注册服务发现，并订阅 location 服务变化，主节点按稳定排序规则判定。
             string sceneName = root.Name;
             int zone = root.Zone();
+            EntityRef<Scene> rootRef = root;
+            if (root.Fiber().GetSingleton<ServiceDiscoveryBootstrapSingleton>() == null)
+            {
+                locationComponent.LeaseOwner = System.Guid.NewGuid().ToString("N");
+                await LocationFenceStore.Initialize(root.GetComponent<DBManagerComponent>().GetZoneDB(zone), zone);
+            }
+            root = rootRef;
+            locationComponent = locationComponentRef;
             ServiceDiscoveryProxy serviceDiscoveryProxy = root.AddComponent<ServiceDiscoveryProxy>();
             EntityRef<ServiceDiscoveryProxy> serviceDiscoveryProxyRef = serviceDiscoveryProxy;
             await serviceDiscoveryProxy.RegisterToServiceDiscovery(new StringKV
@@ -31,7 +39,8 @@ namespace ET.Server
             serviceDiscoveryProxy = serviceDiscoveryProxyRef;
             await serviceDiscoveryProxy.SubscribeServiceChange(locationSceneType, new StringKV
             {
-                { ServiceMetaKey.SceneType, locationSceneType }
+                { ServiceMetaKey.SceneType, locationSceneType },
+                { ServiceMetaKey.Zone, zone.ToString() }
             });
 
             locationComponent = locationComponentRef;

@@ -30,7 +30,7 @@ namespace ET.Server
                     return;
                 }
 
-                await serviceDiscovery.UnregisterServiceAsync(request.SceneName);
+                await serviceDiscovery.UnregisterServiceAsync(request.SceneName, owner: request.Owner);
             }
             catch (Exception e)
             {

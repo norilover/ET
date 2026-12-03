@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace ET.Server
 {
@@ -115,7 +119,7 @@ namespace ET.Server
 
         private static void RestoreStates(this LocationComponent self, long key, Dictionary<int, LocationTypeState> snapshot)
         {
-            if (snapshot == null)
+            if (self.LeaseOwner != null || snapshot == null)
             {
                 self.RemoveCachedInfo(key);
                 return;
@@ -141,7 +145,7 @@ namespace ET.Server
             return dbManagerComponent.GetZoneDB(root.Fiber.Zone);
         }
 
-        private static async ETTask SaveInfoToDB(this LocationComponent self, LocationInfo locationInfo)
+        private static async ETTask SaveInfoToDB(this LocationComponent self, LocationInfo locationInfo, long epoch)
         {
             if (locationInfo == null)
             {
@@ -149,6 +153,12 @@ namespace ET.Server
             }
 
             long key = locationInfo.Id;
+            if (self.LeaseOwner != null)
+            {
+                BsonDocument row = locationInfo.ToBsonDocument(typeof(Entity));
+                await LocationFenceStore.Write(self.GetDBComponent(), self.LeaseOwner, self.Zone(), epoch, key, row, locationInfo.RouteRevision);
+                return;
+            }
             EntityRef<LocationComponent> selfRef = self;
             EntityRef<LocationInfo> locationInfoRef = locationInfo;
             DBComponent dbComponent = self.GetDBComponent();
@@ -171,8 +181,14 @@ namespace ET.Server
             }
         }
 
-        private static async ETTask RemoveInfoFromDB(this LocationComponent self, long key)
+        private static async ETTask RemoveInfoFromDB(this LocationComponent self, long key, long epoch, string revision)
         {
+            if (self.LeaseOwner != null)
+            {
+                await LocationFenceStore.Write(self.GetDBComponent(), self.LeaseOwner, self.Zone(), epoch, key, null, revision);
+                return;
+            }
+
             EntityRef<LocationComponent> selfRef = self;
             DBComponent dbComponent = self.GetDBComponent();
             EntityRef<DBComponent> dbComponentRef = dbComponent;
@@ -215,16 +231,63 @@ namespace ET.Server
             return locationInfo;
         }
 
-        private static async ETTask<LocationInfo> GetOrLoadInfo(this LocationComponent self, long key)
+        private static async ETTask<(LocationInfo, long)> GetOrLoadInfo(this LocationComponent self, long key)
         {
+            if (self.LeaseOwner != null)
+            {
+                if (!self.IsPrimaryLocation)
+                {
+                    throw new RpcException(ErrorCode.ERR_LocationFollowerRejected, "Location is not the zone candidate");
+                }
+                EntityRef<LocationComponent> selfRef = self;
+                (long epoch, LocationInfo snapshot) = await LocationFenceStore.Read(self.GetDBComponent(), self.LeaseOwner, self.Zone(), key);
+                using LocationInfo row = snapshot;
+                self = selfRef;
+                if (self == null)
+                {
+                    throw new RpcException(ErrorCode.ERR_LocationPrimaryUnavailable, "Location stopped during read");
+                }
+                self.RemoveCachedInfo(key);
+                if (row == null) return (null, epoch);
+                LocationInfo copy = self.CreateInfo(key);
+                copy.RouteRevision = row.RouteRevision;
+                foreach (var state in row.TypeStates)
+                {
+                    copy.TypeStates.Add(state.Key, state.Value);
+                }
+                return (copy, epoch);
+            }
             LocationInfo cached = self.GetCachedInfo(key);
             if (cached != null)
             {
                 cached.TypeStates ??= new Dictionary<int, LocationTypeState>();
-                return cached;
+                return (cached, 0);
             }
 
-            return await self.LoadInfoFromDB(key);
+            return (await self.LoadInfoFromDB(key), 0);
+        }
+
+        // Upper-layer ownership changes and route publication share the primary lease transaction.
+        public static async ETTask CommitRoute(this LocationComponent self, int type, long key, ActorId expected, ActorId next,
+                Func<IClientSessionHandle, CancellationToken, Task> commit)
+        {
+            if (self.LeaseOwner == null || commit == null)
+                throw new RpcException(ErrorCode.ERR_LocationPrimaryUnavailable, "Durable Location transaction required");
+            EntityRef<LocationComponent> selfRef = self;
+            using var routeLock = await self.Root().CoroutineLockComponent.Wait(CoroutineLockType.Location, key);
+            self = selfRef;
+            (LocationInfo route, long epoch) = await self.GetOrLoadInfo(key);
+            self = selfRef;
+            route ??= self.CreateInfo(key);
+            route.TypeStates.TryGetValue(type, out var state);
+            if (IsLocked(state) && !self.IsExpiredLock(state))
+                throw new RpcException(ErrorCode.ERR_LocationAlreadyLocked, "Existing migration lock owns the route");
+            if (state.ActorId != expected)
+                throw new RpcException(ErrorCode.ERR_LocationLockOwnerMismatch, "Route source changed before commit");
+            if (next == default) route.TypeStates.Remove(type);
+            else route.TypeStates[type] = new LocationTypeState { ActorId = next };
+            await LocationFenceStore.Write(self.GetDBComponent(), self.LeaseOwner, self.Zone(), epoch, key,
+                    route.ToBsonDocument(typeof(Entity)), route.RouteRevision, commit);
         }
 
         public static void ClearAllCache(this LocationComponent self)
@@ -252,7 +315,7 @@ namespace ET.Server
                     return;
                 }
 
-                LocationInfo locationInfo = await self.GetOrLoadInfo(key);
+                (LocationInfo locationInfo, long epoch) = await self.GetOrLoadInfo(key);
                 self = selfRef;
                 if (self == null)
                 {
@@ -281,7 +344,7 @@ namespace ET.Server
 
                 try
                 {
-                    await self.SaveInfoToDB(locationInfo);
+                    await self.SaveInfoToDB(locationInfo, epoch);
                 }
                 catch
                 {
@@ -315,7 +378,7 @@ namespace ET.Server
                     return;
                 }
 
-                LocationInfo locationInfo = await self.GetOrLoadInfo(key);
+                (LocationInfo locationInfo, long epoch) = await self.GetOrLoadInfo(key);
                 self = selfRef;
                 if (self == null || locationInfo == null)
                 {
@@ -361,12 +424,13 @@ namespace ET.Server
                 {
                     if (locationInfo.TypeStates.Count == 0)
                     {
+                        string revision = locationInfo.RouteRevision;
                         self.RemoveCachedInfo(key);
-                        await self.RemoveInfoFromDB(key);
+                        await self.RemoveInfoFromDB(key, epoch, revision);
                     }
                     else
                     {
-                        await self.SaveInfoToDB(locationInfo);
+                        await self.SaveInfoToDB(locationInfo, epoch);
                     }
                 }
                 catch
@@ -395,7 +459,7 @@ namespace ET.Server
                     return default;
                 }
 
-                LocationInfo locationInfo = await self.GetOrLoadInfo(key);
+                (LocationInfo locationInfo, long epoch) = await self.GetOrLoadInfo(key);
                 self = selfRef;
                 if (self == null)
                 {
@@ -441,7 +505,7 @@ namespace ET.Server
 
                 try
                 {
-                    await self.SaveInfoToDB(locationInfo);
+                    await self.SaveInfoToDB(locationInfo, epoch);
                 }
                 catch
                 {
@@ -473,7 +537,7 @@ namespace ET.Server
                     return;
                 }
 
-                LocationInfo locationInfo = await self.GetOrLoadInfo(key);
+                (LocationInfo locationInfo, long epoch) = await self.GetOrLoadInfo(key);
                 self = selfRef;
                 if (self == null || locationInfo == null || !TryGetRouteState(locationInfo, locationType, out LocationTypeState state))
                 {
@@ -490,7 +554,7 @@ namespace ET.Server
 
                     try
                     {
-                        await self.SaveInfoToDB(locationInfo);
+                        await self.SaveInfoToDB(locationInfo, epoch);
                     }
                     catch
                     {
@@ -535,7 +599,7 @@ namespace ET.Server
 
                 try
                 {
-                    await self.SaveInfoToDB(locationInfo);
+                    await self.SaveInfoToDB(locationInfo, epoch);
                 }
                 catch
                 {
@@ -561,7 +625,7 @@ namespace ET.Server
                     return default;
                 }
 
-                LocationInfo locationInfo = await self.GetOrLoadInfo(key);
+                (LocationInfo locationInfo, long epoch) = await self.GetOrLoadInfo(key);
                 self = selfRef;
                 if (self == null || locationInfo == null)
                 {
@@ -582,7 +646,7 @@ namespace ET.Server
 
                     try
                     {
-                        await self.SaveInfoToDB(locationInfo);
+                        await self.SaveInfoToDB(locationInfo, epoch);
                     }
                     catch
                     {
@@ -620,7 +684,7 @@ namespace ET.Server
                 return;
             }
 
-            List<ServiceInfo> serviceInfos = serviceDiscoveryProxy.GetBySceneType(SceneType.Location);
+            List<ServiceInfo> serviceInfos = serviceDiscoveryProxy.GetBySceneTypeAndZone(SceneType.Location, self.Zone());
             string primarySceneName = string.Empty;
             bool isPrimaryLocation = false;
             if (serviceInfos.Count > 0)
@@ -636,7 +700,8 @@ namespace ET.Server
 
             if (oldIsPrimaryLocation && !isPrimaryLocation)
             {
-                self.ClearAllCache();
+                // 生产请求总是重新读取数据库；在途写入由事务中的任期条件隔离。
+                if (self.LeaseOwner == null) self.ClearAllCache();
                 Log.Warning($"location component demoted to backup scene: {root.Name} primary: {primarySceneName}");
                 return;
             }

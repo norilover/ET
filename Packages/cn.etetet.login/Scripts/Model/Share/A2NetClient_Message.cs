@@ -1,4 +1,4 @@
-﻿namespace ET
+namespace ET
 {
     [Message]
     public class A2NetClient_Message: MessageObject, IMessage, IMessageWrapper
@@ -86,9 +86,12 @@
 
         public override void Dispose()
         {
+            this.NetFiberId = 0;
+            this.Error = 0;
             ObjectPool.Recycle(this);
         }
-        
+
+        public long NetFiberId { get; set; }
         public int Error { get; set; }
     }
 }

@@ -5,32 +5,32 @@ namespace ET.Server
     {
         protected override async ETTask Run(Unit unit, C2M_DiscardItem request, M2C_DiscardItem response)
         {
-            if (request.Count <= 0)
+            long itemId = request.ItemId;
+            int count = request.Count;
+            if (unit.GetComponent<MapWriterComponent>() != null)
             {
-                response.Error = ErrorCode.ERR_ItemUseCountInvalid;
+                response.Error = await InventorySettlement.Apply(unit, request.OperationId, false, $"discard/{itemId}/{count}",
+                        bag => Discard(bag, itemId, count));
                 return;
             }
+            response.Error = Discard(unit.GetComponent<ItemComponent>(), itemId, count);
+        }
 
-            ItemComponent itemComponent = unit.GetComponent<ItemComponent>();
-            Item item = itemComponent.GetItemById(request.ItemId);
-            if (item == null)
+        private static int Discard(ItemComponent bag, long itemId, int count)
+        {
+            if (count <= 0) return ErrorCode.ERR_ItemUseCountInvalid;
+            Item item = bag.GetItemById(itemId);
+            if (item == null) return ErrorCode.ERR_ItemNotFound;
+            if (count >= item.Count)
             {
-                response.Error = ErrorCode.ERR_ItemNotFound;
-                return;
-            }
-
-            int discardCount = request.Count;
-            if (discardCount >= item.Count)
-            {
-                ItemHelper.RemoveItemById(itemComponent, request.ItemId, ItemChangeReason.DropItem);
+                ItemHelper.RemoveItemById(bag, itemId, ItemChangeReason.DropItem);
             }
             else
             {
-                item.ReduceCount(discardCount);
-                ItemHelper.NotifyItemUpdate(itemComponent, item);
+                item.ReduceCount(count);
+                ItemHelper.NotifyItemUpdate(bag, item);
             }
-
-            await ETTask.CompletedTask;
+            return ErrorCode.ERR_Success;
         }
     }
 }

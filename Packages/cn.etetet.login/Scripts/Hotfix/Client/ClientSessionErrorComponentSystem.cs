@@ -1,4 +1,4 @@
-﻿namespace ET.Client
+namespace ET.Client
 {
     [EntitySystemOf(typeof(ClientSessionErrorComponent))]
     public static partial class ClientSessionErrorComponentSystem
@@ -19,6 +19,7 @@
             }
             NetClient2Main_SessionDispose message = NetClient2Main_SessionDispose.Create();
             message.Error = self.GetParent<Session>().Error;
+            message.NetFiberId = fiber.Id;
             fiber.Root.GetComponent<ProcessInnerSender>().Send(new FiberInstanceId(self.Fiber().ParentFiberId), message);
         }
     }

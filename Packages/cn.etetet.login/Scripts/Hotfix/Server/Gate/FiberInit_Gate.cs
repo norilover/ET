@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Net;
 
@@ -15,8 +15,15 @@ namespace ET.Server
             root.AddComponent<CoroutineLockComponent>();
             root.AddComponent<ProcessInnerSender>();
             root.AddComponent<MessageSender>();
+            if (fiberInit.Fiber.GetSingleton<ServiceDiscoveryBootstrapSingleton>() == null)
+            {
+                root.AddComponent<DBManagerComponent>();
+                EntityRef<Scene> rootRef = root;
+                await GateSessionOwnership.EnsureRoleIndex(root);
+                root = rootRef;
+            }
             root.AddComponent<PlayerComponent>();
-            root.AddComponent<GateSessionKeyComponent>();
+            root.AddComponent<GateSessionKeyComponent>().BootId = Guid.NewGuid().ToString("N");
             root.AddComponent<LocationProxyComponent>();
             root.AddComponent<MessageLocationSenderComponent>();
 
@@ -31,18 +38,20 @@ namespace ET.Server
             ServiceDiscoveryProxy serviceDiscoveryProxy = root.AddComponent<ServiceDiscoveryProxy>();
             EntityRef<ServiceDiscoveryProxy> serviceDiscoveryProxyComponentRef = serviceDiscoveryProxy;
             
-            await serviceDiscoveryProxy.RegisterToServiceDiscovery
-            (
-                new StringKV()
-                {
-                    { ServiceMetaKey.InnerIPOuterPort, $"{netComponent.GetBindPoint()}" }
-                }
-            );
+            EntityRef<Scene> gateRef = root;
+            string endpoint = netComponent.GetBindPoint().ToString();
+            GateAdmission.Configure(root.GetComponent<GateSessionKeyComponent>());
+            await serviceDiscoveryProxy.RegisterToServiceDiscovery(GateAdmission.Metadata(root, endpoint));
             
             // 订阅location
             serviceDiscoveryProxy = serviceDiscoveryProxyComponentRef;
             await serviceDiscoveryProxy.SubscribeServiceChange("Location", 
-                new StringKV() { {ServiceMetaKey.SceneType, SceneTypeSingleton.Instance.GetSceneName(SceneType.Location)} });
+                new StringKV { { ServiceMetaKey.SceneType, SceneTypeSingleton.Instance.GetSceneName(SceneType.Location) },
+                    { ServiceMetaKey.Zone, serviceDiscoveryProxy.Zone().ToString() } });
+            root = gateRef;
+            if (root == null) return;
+            GateAdmission.WatchLocation(root).Coroutine();
+            GateAdmission.Monitor(root, endpoint).Coroutine();
         }
     }
 }

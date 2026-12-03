@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Net;
 
@@ -15,6 +15,10 @@ namespace ET.Server
             root.AddComponent<CoroutineLockComponent>();
             root.AddComponent<ProcessInnerSender>();
             root.AddComponent<MessageSender>();
+            if (fiberInit.Fiber.GetSingleton<ServiceDiscoveryBootstrapSingleton>() == null)
+            {
+                root.AddComponent<DBManagerComponent>();
+            }
 
             AddressSingleton addressSingleton = root.GetSingleton<AddressSingleton>();
             int outerPort = AddressHelper.GetSceneOuterPort(root.Fiber(), root.Name.GetSceneConfigName());

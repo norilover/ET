@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace ET.Server
 {
@@ -13,60 +13,78 @@ namespace ET.Server
         private async ETTask HandleAsync(NetComponentOnRead args)
         {
             Session session = args.Session;
-            EntityRef<Session> sessionRef = session;
             object message = args.Message;
-            Scene root = session.Root();
-
-            MessageStatisticsComponent messageStatisticsComponent = session.GetComponent<MessageStatisticsComponent>();
-            if (!messageStatisticsComponent.Check(message.GetType(), 20))
+            if (message is not C2G_Ping && message is not C2G_LoginGate && !GateSessionOwnership.IsCurrent(session))
+            {
+                if (message is IRequest rejected)
+                {
+                    session.Send(MessageHelper.CreateResponse(message.GetType(), rejected.RpcId, ErrorCode.ERR_Cancel));
+                }
+                return;
+            }
+            if (!session.GetComponent<MessageStatisticsComponent>().Check(message.GetType(), 20))
             {
                 session.Error = ErrorCode.ERR_MessageCountTooMany;
                 session.Dispose();
                 return;
             }
-            
-            // 根据消息接口判断是不是Actor消息，不同的接口做不同的处理,比如需要转发给Chat Scene，可以做一个IChatMessage接口
-            switch (message)
+
+            if (message is ISessionMessage)
             {
-                case ISessionMessage:
-                {
-                    MessageSessionDispatcher.Instance.Handle(session, message);
-                    break;
-                }
-                case ILocationMessage actorLocationMessage:
-                {
-                    long unitId = session.GetComponent<SessionPlayerComponent>().Player.Id;
-                    root.GetComponent<MessageLocationSenderComponent>().Get(LocationType.Unit).Send(unitId, actorLocationMessage);
-                    break;
-                }
-                case ILocationRequest actorLocationRequest: // gate session收到actor rpc消息，先向actor 发送rpc请求，再将请求结果返回客户端
-                {
-                    long unitId = session.GetComponent<SessionPlayerComponent>().Player.Id;
-                    int rpcId = actorLocationRequest.RpcId; // 这里要保存客户端的rpcId
-                    IResponse iResponse = await root.GetComponent<MessageLocationSenderComponent>().Get(LocationType.Unit).Call(unitId, actorLocationRequest);
-                    
-                    iResponse.RpcId = rpcId;
-                    // session可能已经断开了，所以这里需要判断
-                    session = sessionRef;
-                    if (session != null)
-                    {
-                        session.Send(iResponse);
-                    }
-                    break;
-                }
-                case IRequest actorRequest:  // 分发IActorRequest消息，目前没有用到，需要的自己添加
-                {
-                    break;
-                }
-                case IMessage actorMessage:  // 分发IActorMessage消息，目前没有用到，需要的自己添加
-                {
-                    break;
-                }
-				
-                default:
+                MessageSessionDispatcher.Instance.Handle(session, message);
+                return;
+            }
+            if (message is not ILocationRequest request)
+            {
+                if (message is not IMessage)
                 {
                     throw new Exception($"not found handler: {message}");
                 }
+                return;
+            }
+
+            using var pending = GateAdmission.Track(session.Root().GetComponent<GateSessionKeyComponent>());
+            Player player = session.GetComponent<SessionPlayerComponent>().Player;
+            PlayerSessionComponent binding = player.GetComponent<PlayerSessionComponent>();
+            Type requestType = request.GetType();
+            int rpcId = request.RpcId;
+            bool needsReply = message is not ILocationMessage;
+            EntityRef<Session> sessionRef = session;
+            MessageLocationSenderOneType sender = session.Root().GetComponent<MessageLocationSenderComponent>().Get(LocationType.Unit);
+            IResponse response;
+            try
+            {
+                G2Map_SessionInput input = G2Map_SessionInput.Create();
+                input.GateActorId = binding.GetActorId();
+                input.SessionEpoch = binding.SessionEpoch;
+                input.Opcode = OpcodeType.Instance.GetOpcode(requestType);
+                input.Payload = MessageSerializeHelper.Serialize((MessageObject)message);
+                response = await sender.Call(player.Id, input);
+                if (!needsReply)
+                {
+                    return;
+                }
+
+                // 路由尚未就绪时框架按外层请求返回错误；客户端等待的是原玩法的响应类型。
+                if (response is MessageResponse)
+                {
+                    response = MessageHelper.CreateResponse(requestType, rpcId, response.Error);
+                }
+            }
+            catch (RpcException e)
+            {
+                if (!needsReply)
+                {
+                    return;
+                }
+                response = MessageHelper.CreateResponse(requestType, rpcId, e.Error);
+            }
+
+            session = sessionRef;
+            if (session != null && GateSessionOwnership.IsCurrent(session))
+            {
+                response.RpcId = rpcId;
+                session.Send(response);
             }
         }
     }

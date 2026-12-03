@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -54,12 +54,19 @@ namespace ET
         public const uint Mask16bit = 0xffff;
         
         private long epoch2025;
+        private int replicaBlockSize;
         
         private uint value;
         private uint second; // 秒
         
         public void Awake()
         {
+            string block = Environment.GetEnvironmentVariable("ET_SERVER_ID_BLOCK_SIZE");
+            if (block != null && (!int.TryParse(block, out this.replicaBlockSize) || this.replicaBlockSize < 1 ||
+                            this.replicaBlockSize > ushort.MaxValue))
+            {
+                throw new ArgumentOutOfRangeException("ET_SERVER_ID_BLOCK_SIZE");
+            }
             long epoch1970tick = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).Ticks / 10000;
             this.epoch2025 = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc).Ticks / 10000 - epoch1970tick;
         }
@@ -100,15 +107,27 @@ namespace ET
             return idStruct.ToLong();
         }
 
+        // 0 是兼容模式，受管实例编码为实际 16 位槽位加一。
+        public int RegistrationSlot => this.replicaBlockSize == 0 ? 0 : this.GetProcessReplicaIndex() + 1;
+
         public ushort GetProcessReplicaIndex()
         {
             // 因为改成了服务发现，支持一个进程多个副本，比如gate只需要配一个进程，可以支持多个,同一个Replica是同一个进程Id
             // 需要预留出来Replica数量的进程Id
-            if (Options.Instance.Process > 50000)
+            int process = Options.Instance.Process;
+            int replica = Options.Instance.ReplicaIndex;
+            if (process < 0 || process > 50000 || replica < 0)
             {
-                throw new Exception($"Process is too large: {Options.Instance.Process}");
+                throw new ArgumentOutOfRangeException(nameof(process), $"invalid process or replica: {process}/{replica}");
             }
-            return (ushort)(Options.Instance.Process + Options.Instance.ReplicaIndex);
+
+            // 同一部署的所有服务统一配置块大小；相邻 Process 可安全并行扩容。
+            if (this.replicaBlockSize != 0 && replica >= this.replicaBlockSize)
+            {
+                throw new ArgumentOutOfRangeException(nameof(replica), "replica index exceeds the process ID block");
+            }
+            long slot = (long)process * Math.Max(1, this.replicaBlockSize) + replica;
+            return checked((ushort)slot);
         }
     }
 }

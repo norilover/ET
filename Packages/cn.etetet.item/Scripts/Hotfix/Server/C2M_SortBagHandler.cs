@@ -1,25 +1,16 @@
 namespace ET.Server
 {
-    /// <summary>
-    /// 整理背包Handler
-    /// </summary>
     [MessageHandler(SceneType.Map)]
     public class C2M_SortBagHandler : MessageLocationHandler<Unit, C2M_SortBag, M2C_SortBag>
     {
         protected override async ETTask Run(Unit unit, C2M_SortBag request, M2C_SortBag response)
         {
-            ItemComponent itemComponent = unit.GetComponent<ItemComponent>();
-
-            // 调用SortBag方法进行整理
-            int errorCode = ItemHelper.SortBag(itemComponent);
-
-            if (errorCode != ErrorCode.ERR_Success)
+            if (unit.GetComponent<MapWriterComponent>() != null)
             {
-                response.Error = errorCode;
+                response.Error = await InventorySettlement.Apply(unit, request.OperationId, false, "sort", ItemHelper.SortBag);
                 return;
             }
-
-            await ETTask.CompletedTask;
+            response.Error = ItemHelper.SortBag(unit.GetComponent<ItemComponent>());
         }
     }
 }

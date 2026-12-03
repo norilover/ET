@@ -158,6 +158,24 @@ namespace ET.Test
                 return 20;
             }
 
+            long batch = agent.SnapshotBatch + 10;
+            var metadata = new StringKV { { "Role", "Injected" } };
+            const string changing = "Injected_DrainingRouter";
+            ActorId observer = agent.Root().GetActorId();
+            watcherSender.Send(observer, CreateNotification(1, afterEpoch, afterMasterActorId, changing, afterMasterActorId, metadata, batch));
+            watcherSender.Send(observer, CreateNotification(2, afterEpoch, afterMasterActorId, changing, afterMasterActorId, metadata, batch - 1));
+            watcherSender.Send(observer, CreateNotification(1, afterEpoch, afterMasterActorId, "BatchBarrierA", afterMasterActorId, metadata, batch + 1));
+            if (!await ServiceDiscovery_HA_TestHelper.WaitForProxyHasService(watcherProxy, watcherTimer, "BatchBarrierA", 2000)
+                    || !watcherProxy.SceneNameServices.ContainsKey(changing))
+                return 21;
+
+            watcherSender.Send(observer, CreateNotification(2, afterEpoch, afterMasterActorId, changing, afterMasterActorId, metadata, batch + 2));
+            watcherSender.Send(observer, CreateNotification(1, afterEpoch, afterMasterActorId, changing, afterMasterActorId, metadata, batch));
+            watcherSender.Send(observer, CreateNotification(1, afterEpoch, afterMasterActorId, "BatchBarrierB", afterMasterActorId, metadata, batch + 3));
+            if (!await ServiceDiscovery_HA_TestHelper.WaitForProxyHasService(watcherProxy, watcherTimer, "BatchBarrierB", 2000)
+                    || watcherProxy.SceneNameServices.ContainsKey(changing))
+                return 22;
+
             await testFiber.RemoveFiber(watcherFiber.Id);
             await testFiber.RemoveFiber(nodeB.Id);
 
@@ -166,12 +184,13 @@ namespace ET.Test
         }
 
         private static ServiceChangeNotification CreateNotification(int changeType, long epoch, ActorId masterActorId,
-            string sceneName, ActorId actorId, StringKV metadata)
+            string sceneName, ActorId actorId, StringKV metadata, long batch = 0)
         {
             ServiceChangeNotification notification = ServiceChangeNotification.Create();
             notification.ChangeType = changeType;
             notification.Epoch = epoch;
             notification.MasterActorId = masterActorId;
+            notification.Batch = batch;
 
             ServiceInfoProto serviceInfo = ServiceInfoProto.Create();
             serviceInfo.SceneName = sceneName;

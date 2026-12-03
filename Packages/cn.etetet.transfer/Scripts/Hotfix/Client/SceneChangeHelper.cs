@@ -1,57 +1,63 @@
-﻿namespace ET.Client
+namespace ET.Client
 {
     public static partial class SceneChangeHelper
     {
-        // 场景切换协程
-        public static async ETTask SceneChangeTo(Scene root, long sceneId, string sceneName)
+        public static async ETTask SceneChangeTo(Scene root, long sceneId, string sceneName, bool restoreSnapshot = false)
         {
             EntityRef<Scene> rootRef = root;
-            CurrentScenesComponent currentScenesComponent = root.GetComponent<CurrentScenesComponent>();
-            EntityRef<CurrentScenesComponent> currentScenesComponentRef = currentScenesComponent;
-            
-            bool changeScene = TransferSceneHelper.IsChangeScene(root.Fiber(), currentScenesComponent.Scene?.Name, sceneName);
+            CurrentScenesComponent scenes = root.GetComponent<CurrentScenesComponent>();
+            long connection = root.GetComponent<ClientSenderComponent>()?.fiberId ?? 0;
+            bool changeScene = restoreSnapshot || TransferSceneHelper.IsChangeScene(root.Fiber(), scenes.Scene?.Name, sceneName);
             if (changeScene)
             {
-                // 先卸载当前场景
-                currentScenesComponent.Scene?.Dispose(); // 删除之前的CurrentScene，创建新的
-                Scene currentScene = CurrentSceneFactory.Create(sceneId, sceneName, currentScenesComponent);
-                currentScene.AddComponent<UnitComponent>();
-                await WaitUnitCreateFinish(root, currentScenesComponent.Scene);
+                scenes.Scene?.Dispose();
+                Scene next = CurrentSceneFactory.Create(sceneId, sceneName, scenes);
+                next.AddComponent<UnitComponent>();
             }
+
+            EntityRef<Scene> sceneRef = scenes.Scene;
+            if (changeScene && !await WaitUnitCreateFinish(scenes.Scene)) return;
             root = rootRef;
-            EventSystem.Instance.Publish(root, new SceneChangeStart() {ChangeScene = changeScene});          // 可以订阅这个事件中创建Loading界面
+            if (!IsCurrent(root, sceneRef, connection)) return;
+            EventSystem.Instance.Publish(root, new SceneChangeStart { ChangeScene = changeScene });
             if (changeScene)
             {
-                // 加载场景寻路数据
                 await NavmeshComponent.Instance.Load(sceneName.GetSceneConfigName());
             }
             root = rootRef;
+            if (!IsCurrent(root, sceneRef, connection)) return;
             EventSystem.Instance.Publish(root, new SceneChangeFinish());
-            using var _ = await root.CoroutineLockComponent.Wait(CoroutineLockType.SceneChange, 0);
-            // 通知等待场景切换的协程
+            using var guard = await root.CoroutineLockComponent.Wait(CoroutineLockType.SceneChange, 0);
             root = rootRef;
+            if (!IsCurrent(root, sceneRef, connection)) return;
+
+            ClientSenderComponent sender = root.GetComponent<ClientSenderComponent>();
+            if (sender != null) sender.MapSnapshotApplied = true;
+            root.GetComponent<CurrentScenesComponent>().Progress = 100;
             root.GetComponent<ObjectWait>().Notify(new Wait_SceneChangeFinish());
-            currentScenesComponent = currentScenesComponentRef;
-            currentScenesComponent.Progress = 100;
         }
 
-        private static async ETTask WaitUnitCreateFinish(Scene root, Scene currentScene)
+        private static bool IsCurrent(Scene root, Scene scene, long connection)
         {
-            EntityRef<Scene> currentSceneRef = currentScene;
-            UnitComponent unitComponent = currentScene.GetComponent<UnitComponent>();
-            EntityRef<UnitComponent> unitComponentRef = unitComponent;
-            
-            // 等待CreateMyUnit的消息
-            Wait_CreateMyUnit waitCreateMyUnit = await root.GetComponent<ObjectWait>().Wait<Wait_CreateMyUnit>();
-            M2C_CreateMyUnit m2CCreateMyUnit = waitCreateMyUnit.Message;
-            currentScene = currentSceneRef;
-            Unit unit = UnitFactory.Create(currentScene, m2CCreateMyUnit.Unit);
+            if (root == null || scene == null || root.GetComponent<CurrentScenesComponent>()?.Scene != scene) return false;
+            ClientSenderComponent sender = root.GetComponent<ClientSenderComponent>();
+            return (sender?.fiberId ?? 0) == connection && sender?.ConnectionLost != true;
+        }
+
+        private static async ETTask<bool> WaitUnitCreateFinish(Scene scene)
+        {
+            EntityRef<Scene> sceneRef = scene;
+            Wait_CreateMyUnit snapshot = await scene.GetComponent<ObjectWait>().Wait<Wait_CreateMyUnit>()
+                    .TimeoutAsync(ClientSenderComponent.SnapshotTimeoutMs);
+            scene = sceneRef;
+            if (scene == null || snapshot.Error != WaitTypeError.Success || snapshot.Message == null) return false;
+
+            Unit unit = UnitFactory.Create(scene, snapshot.Message.Unit);
             unit.AddComponent<TargetComponent>();
             unit.AddComponent<SpellComponent>();
-            unitComponent = unitComponentRef;
-            unitComponent.Add(unit);
-            
-            EventSystem.Instance.Publish(currentScene, new AfterMyUnitCreate() {Unit = unit});
+            scene.GetComponent<UnitComponent>().Add(unit);
+            EventSystem.Instance.Publish(scene, new AfterMyUnitCreate { Unit = unit });
+            return true;
         }
     }
 }

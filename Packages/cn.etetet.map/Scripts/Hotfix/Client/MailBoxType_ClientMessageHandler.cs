@@ -8,6 +8,12 @@ namespace ET.Client
             MailBoxComponent mailBoxComponent = args.MailBoxComponent;
             MessageObject messageObject = args.MessageObject;
 
+            if (messageObject is ICurrentMessage || messageObject is M2C_StartSceneChange)
+            {
+                ClientSenderComponent sender = mailBoxComponent.Parent.GetComponent<ClientSenderComponent>();
+                if (sender != null && (sender.fiberId != args.FromFiber || sender.ConnectionLost)) return;
+            }
+
             if (messageObject is ICurrentMessage)
             {
                 Scene clientScene = mailBoxComponent.Parent as Scene;

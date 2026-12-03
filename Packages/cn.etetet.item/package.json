@@ -16,6 +16,7 @@
     "registry": "https://npm.pkg.github.com/@ET-Packages"
   },
   "dependencies": {
+    "cn.etetet.db": "4.0.0",
     "cn.etetet.core": "4.0.0",
     "cn.etetet.config": "4.0.0",
     "cn.etetet.map": "1.0.0",

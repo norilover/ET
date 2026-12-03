@@ -19,6 +19,9 @@ namespace ET.Server
             int outerPort = AddHttpComponent(root, httpHost);
             root.RemoveComponent<RouterManagerAddressComponent>();
             RouterManagerAddressComponent routerManagerAddressComponent = root.AddComponent<RouterManagerAddressComponent>();
+            routerManagerAddressComponent.DrainFile = NodeMaintenance.Marker("ET_ROUTER_MANAGER_DRAIN_FILE");
+            routerManagerAddressComponent.Boot = Guid.NewGuid().ToString("N");
+            EntityRef<RouterManagerAddressComponent> managerRef = routerManagerAddressComponent;
             routerManagerAddressComponent.Address = $"{root.GetSingleton<AddressSingleton>().OuterIP}:{outerPort}";
 
             ServiceDiscoveryProxy serviceDiscoveryProxy = root.AddComponent<ServiceDiscoveryProxy>();
@@ -39,6 +42,10 @@ namespace ET.Server
                 {
                     {ServiceMetaKey.SceneType, SceneTypeSingleton.Instance.GetSceneName(SceneType.Realm)},
                 });
+            routerManagerAddressComponent = managerRef;
+            if (routerManagerAddressComponent == null) return;
+            routerManagerAddressComponent.Ready = true;
+            RouterAdmission.MonitorManager(routerManagerAddressComponent).Coroutine();
         }
 
         private static int AddHttpComponent(Scene root, string httpHost)

@@ -33,12 +33,29 @@ namespace ET.Client
             Log.Info($"start get router address: {netComponent.Root().Id} {address} {localConn} {remoteConn}");
             //return (RandomHelper.RandUInt32(), address);
             RouterAddressComponent routerAddressComponent = netComponent.Root().GetComponent<RouterAddressComponent>();
-            IPEndPoint routerInfo = routerAddressComponent.GetAddress();
-            
-            uint recvLocalConn = await netComponent.Connect(routerInfo, address, localConn, remoteConn);
-            netComponent = netComponentRef;
-            Log.Info($"finish get router address: {netComponent.Root().Id} {address} {localConn} {remoteConn} {recvLocalConn} {routerInfo}");
-            return (recvLocalConn, routerInfo);
+            EntityRef<RouterAddressComponent> addressesRef = routerAddressComponent;
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                int count = Math.Min(routerAddressComponent.Routers.Count, RouterAddressComponent.MaxRoutesPerPass);
+                for (int i = 0; i < count; ++i)
+                {
+                    netComponent = netComponentRef;
+                    routerAddressComponent = addressesRef;
+                    if (netComponent == null || routerAddressComponent == null) return (0, null);
+                    IPEndPoint candidate = routerAddressComponent.GetAddress();
+                    if (candidate == null) break;
+                    uint connected = await netComponent.Connect(candidate, address, localConn, remoteConn);
+                    if (connected != 0) return (connected, candidate);
+                }
+                routerAddressComponent = addressesRef;
+                if (pass == 0 && routerAddressComponent != null)
+                {
+                    await routerAddressComponent.RefreshAddresses();
+                    routerAddressComponent = addressesRef;
+                }
+                if (routerAddressComponent == null) break;
+            }
+            return (0, null);
         }
 
         // 向router申请
@@ -93,6 +110,7 @@ namespace ET.Client
                 await timerComponent.WaitFrameAsync();
 
                 routerConnector = routerConnectorRef;
+                if (routerConnector == null) return 0;
                 if (routerConnector.Flag == 0)
                 {
                     continue;

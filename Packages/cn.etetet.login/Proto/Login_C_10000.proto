@@ -15,6 +15,7 @@ message Main2NetClient_Login // IRequest
 	string Address = 3;
 	string Account = 4;		// 账号
 	string Password = 5; 	// 密码
+	int64 LoginAttemptId = 6;
 }
 
 message NetClient2Main_Login // IResponse
@@ -46,6 +47,7 @@ message C2R_Login // ISessionRequest
 	int32 RpcId = 1;
 	string  Account = 2;  // 帐号
 	string  Password = 3;  // 密码
+	int64 LoginAttemptId = 4;
 }
 
 message R2C_Login // ISessionResponse

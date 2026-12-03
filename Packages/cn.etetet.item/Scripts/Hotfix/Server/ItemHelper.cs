@@ -244,10 +244,26 @@ namespace ET.Server
         }
 
         /// <summary>
-        /// 通知客户端单个物品更新
+        /// 写入客户端同步或重连所需的完整背包条目
         /// </summary>
+        public static void FillSnapshot(ItemComponent self, List<ItemData> items)
+        {
+            foreach (EntityRef<Item> reference in self.SlotItems)
+            {
+                Item item = reference;
+                if (item == null) continue;
+                ItemData data = ItemData.Create();
+                data.ItemId = item.Id;
+                data.SlotIndex = item.SlotIndex;
+                data.ConfigId = item.ConfigId;
+                data.Count = item.Count;
+                items.Add(data);
+            }
+        }
+
         public static void NotifyItemUpdate(ItemComponent self, Item item)
         {
+            if (self.SuppressNotifications) return;
             Unit unit = self.GetParent<Unit>();
 
             M2C_UpdateItem message = M2C_UpdateItem.Create();
@@ -264,6 +280,7 @@ namespace ET.Server
         /// </summary>
         public static void NotifyItemRemove(ItemComponent self, Item item)
         {
+            if (self.SuppressNotifications) return;
             Unit unit = self.GetParent<Unit>();
 
             M2C_UpdateItem message = M2C_UpdateItem.Create();
@@ -280,6 +297,7 @@ namespace ET.Server
         /// </summary>
         public static void NotifyCapacityChange(ItemComponent self)
         {
+            if (self.SuppressNotifications) return;
             Unit unit = self.GetParent<Unit>();
 
             M2C_UpdateBagCapacity message = M2C_UpdateBagCapacity.Create();
@@ -444,6 +462,7 @@ namespace ET.Server
             // 第二步：先通知客户端清空所有旧槽位
             foreach ((long itemId, int slotIndex) in oldItemInfos)
             {
+                if (self.SuppressNotifications) break;
                 M2C_UpdateItem clearMessage = M2C_UpdateItem.Create();
                 clearMessage.ItemId = itemId;
                 clearMessage.SlotIndex = slotIndex;

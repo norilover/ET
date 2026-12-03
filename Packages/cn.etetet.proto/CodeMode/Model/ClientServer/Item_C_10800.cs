@@ -7,7 +7,7 @@ namespace ET
     [MemoryPackable]
     [Message(Opcode.C2M_UseItem)]
     [ResponseType(nameof(M2C_UseItem))]
-    public partial class C2M_UseItem : MessageObject, ILocationRequest
+    public partial class C2M_UseItem : MessageObject, ILocationRequest, IPersistentOperation
     {
         public static C2M_UseItem Create(bool isFromPool = false)
         {
@@ -26,6 +26,11 @@ namespace ET
         /// </summary>
         [MemoryPackOrder(2)]
         public int Count { get; set; }
+        /// <summary>
+        /// 首次操作生成，超时重试复用
+        /// </summary>
+        [MemoryPackOrder(3)]
+        public long OperationId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -201,7 +206,7 @@ namespace ET
     [MemoryPackable]
     [Message(Opcode.C2M_MoveItem)]
     [ResponseType(nameof(M2C_MoveItem))]
-    public partial class C2M_MoveItem : MessageObject, ILocationRequest
+    public partial class C2M_MoveItem : MessageObject, ILocationRequest, IPersistentOperation
     {
         public static C2M_MoveItem Create(bool isFromPool = false)
         {
@@ -220,6 +225,11 @@ namespace ET
         /// </summary>
         [MemoryPackOrder(2)]
         public int ToSlot { get; set; }
+        /// <summary>
+        /// 首次操作生成，超时重试复用
+        /// </summary>
+        [MemoryPackOrder(3)]
+        public long OperationId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -251,7 +261,7 @@ namespace ET
     [MemoryPackable]
     [Message(Opcode.C2M_DiscardItem)]
     [ResponseType(nameof(M2C_DiscardItem))]
-    public partial class C2M_DiscardItem : MessageObject, ILocationRequest
+    public partial class C2M_DiscardItem : MessageObject, ILocationRequest, IPersistentOperation
     {
         public static C2M_DiscardItem Create(bool isFromPool = false)
         {
@@ -270,6 +280,11 @@ namespace ET
         /// </summary>
         [MemoryPackOrder(2)]
         public int Count { get; set; }
+        /// <summary>
+        /// 首次操作生成，超时重试复用
+        /// </summary>
+        [MemoryPackOrder(3)]
+        public long OperationId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -301,7 +316,7 @@ namespace ET
     [MemoryPackable]
     [Message(Opcode.C2M_SortBag)]
     [ResponseType(nameof(M2C_SortBag))]
-    public partial class C2M_SortBag : MessageObject, ILocationRequest
+    public partial class C2M_SortBag : MessageObject, ILocationRequest, IPersistentOperation
     {
         public static C2M_SortBag Create(bool isFromPool = false)
         {
@@ -310,6 +325,11 @@ namespace ET
 
         [MemoryPackOrder(0)]
         public int RpcId { get; set; }
+        /// <summary>
+        /// 首次操作生成，超时重试复用
+        /// </summary>
+        [MemoryPackOrder(1)]
+        public long OperationId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);

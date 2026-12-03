@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Net;
 
@@ -19,17 +19,29 @@ namespace ET.Server
             AddressSingleton addressSingleton = root.GetSingleton<AddressSingleton>();
             int outerPort = AddressHelper.GetSceneOuterPort(root.Fiber(), root.Name.GetSceneConfigName());
             string innerIP = addressSingleton.InnerIP;
-            IPEndPoint outerIPOutPort = new Address(addressSingleton.OuterIP, outerPort);
-            
-            // 开发期间使用OuterIPPort，云服务器因为本机没有OuterIP，所以要改成InnerIPPort，然后在云防火墙中端口映射到InnerIPPort
-            RouterComponent routerComponent = root.AddComponent<RouterComponent, IPEndPoint, string>(outerIPOutPort, innerIP);
+            string bindIp = Environment.GetEnvironmentVariable("ET_ROUTER_BIND_IP") ?? addressSingleton.OuterIP;
+            var listen = new IPEndPoint(IPAddress.Parse(bindIp), outerPort);
+            RouterComponent routerComponent = root.AddComponent<RouterComponent, IPEndPoint, string>(listen, innerIP);
+            routerComponent.DrainFile = NodeMaintenance.Marker("ET_ROUTER_DRAIN_FILE");
+            routerComponent.Boot = Guid.NewGuid().ToString("N");
+            IPEndPoint local = routerComponent.GetBindPoint();
+            string publicIp = Environment.GetEnvironmentVariable("ET_ROUTER_PUBLIC_IP");
+            IPAddress advertisedIp = publicIp == null ? local.Address : IPAddress.Parse(publicIp);
+            if (advertisedIp.Equals(IPAddress.Any) || advertisedIp.Equals(IPAddress.IPv6Any))
+            {
+                throw new InvalidOperationException("ET_ROUTER_PUBLIC_IP is required for a wildcard bind");
+            }
+            string publicPort = Environment.GetEnvironmentVariable("ET_ROUTER_PUBLIC_PORT");
+            int port = local.Port;
+            if (publicPort != null && (!int.TryParse(publicPort, out port) || port < 1 || port > IPEndPoint.MaxPort))
+            {
+                throw new ArgumentException("invalid ET_ROUTER_PUBLIC_PORT");
+            }
+            var advertised = new IPEndPoint(advertisedIp, port);
             
             // 注册服务发现
             ServiceDiscoveryProxy serviceDiscoveryProxy = root.AddComponent<ServiceDiscoveryProxy>();
-            await serviceDiscoveryProxy.RegisterToServiceDiscovery(new StringKV()
-            {
-                { ServiceMetaKey.OuterIPOuterPort, $"{routerComponent.GetBindPoint()}" }
-            });
+            await RouterAdmission.Register(routerComponent, serviceDiscoveryProxy, advertised.ToString());
         }
     }
 }

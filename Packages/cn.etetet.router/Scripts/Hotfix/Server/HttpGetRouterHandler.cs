@@ -10,6 +10,28 @@ namespace ET.Server
     {
         public async ETTask Handle(Scene scene, HttpListenerContext context)
         {
+            RouterManagerAddressComponent manager = scene.GetComponent<RouterManagerAddressComponent>();
+            if (manager == null || !manager.Ready || System.IO.File.Exists(manager.DrainFile))
+            {
+                context.Response.StatusCode = (int)HttpStatusCode.ServiceUnavailable;
+                context.Response.Close();
+                return;
+            }
+            ++manager.Pending;
+            EntityRef<RouterManagerAddressComponent> managerRef = manager;
+            try
+            {
+                await WriteDirectory(scene, context);
+            }
+            finally
+            {
+                manager = managerRef;
+                if (manager != null) --manager.Pending;
+            }
+        }
+
+        private static async ETTask WriteDirectory(Scene scene, HttpListenerContext context)
+        {
             HttpGetRouterResponse httpGetRouterResponse = HttpGetRouterResponse.Create();
             
             ServiceDiscoveryProxy serviceDiscoveryProxy = scene.GetComponent<ServiceDiscoveryProxy>();
@@ -23,6 +45,7 @@ namespace ET.Server
             List<ServiceInfo> routerServiceInfos = serviceDiscoveryProxy.GetBySceneType(SceneType.Router);
             foreach (ServiceInfo serviceInfo in routerServiceInfos)
             {
+                if (serviceInfo.Metadata.TryGetValue("RouterDraining", out string state) && state == "1") continue;
                 httpGetRouterResponse.Routers.Add(serviceInfo.Metadata[ServiceMetaKey.OuterIPOuterPort]);
             }
             

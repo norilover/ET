@@ -6,6 +6,8 @@ package ET;
 message G2Map_Logout // ILocationRequest
 {
 	int32 RpcId = 1;
+    int64 SessionEpoch = 2;
+    ActorId GateActorId = 3;
 }
 
 message Map2G_Logout // ILocationResponse
@@ -13,4 +15,39 @@ message Map2G_Logout // ILocationResponse
 	int32 RpcId = 1;
 	int32 Error = 2;
 	string Message = 3;
+}
+
+// 调用方须使用同一结算号重试。仅内网玩法服务可以发奖。
+// ResponseType Map2A_GrantItemReward
+message A2Map_GrantItemReward // ILocationRequest
+{
+    int32 RpcId = 1;
+    int64 OperationId = 2;
+    int32 ItemConfigId = 3;
+    int32 Count = 4;
+}
+
+message Map2A_GrantItemReward // ILocationResponse
+{
+    int32 RpcId = 1;
+    int32 Error = 2;
+    string Message = 3;
+}
+
+// ResponseType Location2Map_CloseRole
+message Map2Location_CloseRole // IRequest
+{
+    int32 RpcId = 1;
+    int64 RoleId = 2;
+    int64 SessionEpoch = 3;
+    int64 Writer = 4;
+    ActorId UnitActor = 5;
+    int64 ExpiredSessionMapLease = 6;
+}
+
+message Location2Map_CloseRole // IResponse
+{
+    int32 RpcId = 1;
+    int32 Error = 2;
+    string Message = 3;
 }

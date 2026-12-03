@@ -1,4 +1,4 @@
-﻿namespace ET.Server
+namespace ET.Server
 {
     public static partial class GateSessionKeyComponentSystem
     {
@@ -15,6 +15,13 @@
             return account;
         }
 
+        public static string Take(this GateSessionKeyComponent self, long key)
+        {
+            string account = self.Get(key);
+            self.sessionKey.Remove(key);
+            return account;
+        }
+
         public static void Remove(this GateSessionKeyComponent self, long key)
         {
             self.sessionKey.Remove(key);
@@ -23,9 +30,9 @@
         private static async ETTask TimeoutRemoveKey(this GateSessionKeyComponent self, long key)
         {
             EntityRef<GateSessionKeyComponent> selfRef = self;
-            await self.Root().TimerComponent.WaitAsync(20000);
+            await self.Root().TimerComponent.WaitAsync(GateSessionKeyComponent.TicketMilliseconds);
             self = selfRef;
-            self.sessionKey.Remove(key);
+            self?.sessionKey.Remove(key);
         }
     }
 }

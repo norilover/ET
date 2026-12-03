@@ -65,6 +65,8 @@ namespace ET
         public int RpcId { get; set; }
         [MemoryPackOrder(1)]
         public string SceneName { get; set; }
+        [MemoryPackOrder(2)]
+        public ActorId Owner { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -108,6 +110,8 @@ namespace ET
         public string SceneName { get; set; }
         [MemoryPackOrder(2)]
         public ActorId AgentActorId { get; set; }
+        [MemoryPackOrder(3)]
+        public int ReplicaSlot { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -152,6 +156,8 @@ namespace ET
         [MemoryPackOrder(2)]
         public List<ServiceInfoProto> LocalServices { get; set; } = new();
 
+        [MemoryPackOrder(3)]
+        public int ReplicaSlot { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -176,6 +182,8 @@ namespace ET
         [MemoryPackOrder(3)]
         public List<ServiceInfoProto> Services { get; set; } = new();
 
+        [MemoryPackOrder(4)]
+        public long Batch { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -345,6 +353,8 @@ namespace ET
         [MemoryPackOrder(3)]
         public List<ServiceInfoProto> ServiceInfo { get; set; } = new();
 
+        [MemoryPackOrder(4)]
+        public long Batch { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -363,6 +373,8 @@ namespace ET
 
         [MemoryPackOrder(0)]
         public string SceneName { get; set; }
+        [MemoryPackOrder(1)]
+        public ActorId Owner { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);

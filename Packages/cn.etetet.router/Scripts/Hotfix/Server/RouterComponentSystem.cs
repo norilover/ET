@@ -176,6 +176,7 @@ namespace ET.Server
                     if (routerNode == null)
                     {
                         Log.Info($"router create reconnect: {self.IPEndPoint} {realAddress} {outerConn} {innerConn}");
+                        if (RouterAdmission.RejectNew(self)) break;
                         routerNode = self.New(realAddress, outerConn, innerConn, connectId, self.CloneAddress());
                     }
                     
@@ -247,6 +248,7 @@ namespace ET.Server
                     RouterNode routerNode = self.GetChild<RouterNode>(outerConn);
                     if (routerNode == null)
                     {
+                        if (RouterAdmission.RejectNew(self)) break;
                         routerNode = self.New(realAddress, outerConn, innerConn, connectId, self.CloneAddress());
                         Log.Info($"router create: {realAddress} {outerConn} {innerConn} {routerNode.OuterIpEndPoint}");
                     }
@@ -468,6 +470,7 @@ namespace ET.Server
                         break;
                     }
 
+                    if (routerNode.Status != RouterStatus.Msg) ++self.Connected;
                     routerNode.Status = RouterStatus.Msg;
 
                     routerNode.LastRecvInnerTime = timeNow;
@@ -493,6 +496,7 @@ namespace ET.Server
                         break;
                     }
                     
+                    if (routerNode.Status != RouterStatus.Msg) ++self.Connected;
                     routerNode.Status = RouterStatus.Msg;
 
                     routerNode.InnerConn = innerConn;
@@ -614,6 +618,7 @@ namespace ET.Server
             
             Log.Info($"router remove: {routerNode.Id} outerConn: {routerNode.OuterConn} innerConn: {routerNode.InnerConn}");
 
+            if (routerNode.Status == RouterStatus.Msg) --self.Connected;
             routerNode.Dispose();
         }
     }

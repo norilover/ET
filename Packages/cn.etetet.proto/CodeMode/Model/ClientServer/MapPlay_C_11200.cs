@@ -81,6 +81,13 @@ namespace ET
 
         [MemoryPackOrder(0)]
         public UnitInfo Unit { get; set; }
+        [MemoryPackOrder(1)]
+        public bool HasInventory { get; set; }
+        [MemoryPackOrder(2)]
+        public int BagCapacity { get; set; }
+        [MemoryPackOrder(3)]
+        public List<ItemData> BagItems { get; set; } = new();
+
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -100,6 +107,8 @@ namespace ET
         public long SceneId { get; set; }
         [MemoryPackOrder(1)]
         public string SceneName { get; set; }
+        [MemoryPackOrder(2)]
+        public bool RestoreSnapshot { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);

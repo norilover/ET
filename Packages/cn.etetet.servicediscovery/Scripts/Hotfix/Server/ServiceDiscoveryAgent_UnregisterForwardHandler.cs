@@ -25,6 +25,7 @@ namespace ET.Server
                     return;
                 }
 
+                if (!agent.IsCurrentPublisher(request.SceneName, request.Owner)) return;
                 agent.RemoveLocalServiceAfterUnregister(request.SceneName);
                 agent.UnsubscribeProxyServiceChange(request.SceneName);
 

@@ -715,6 +715,7 @@ namespace ET.Server
             ActorId targetActorId = self.ServiceDiscoveryActorId;
             ServiceAgentRegisterRequest request = ServiceAgentRegisterRequest.Create();
             request.AgentActorId = self.Root().GetActorId();
+            request.ReplicaSlot = IdGenerater.Instance.RegistrationSlot;
             Address ownedAddress = request.AgentActorId.Address;
             if (!ServiceDiscoveryHelper.TryValidateRequiredActorId(request.AgentActorId, nameof(ServiceAgentRegisterRequest),
                     nameof(request.AgentActorId), out string errorMessage))
@@ -775,6 +776,8 @@ namespace ET.Server
 
                 self.MergeCurrentOwnedLocalServicesIntoSnapshot(ownedAddress, newServices);
                 self.ClearLocalServices();
+                self.SnapshotBatch = response.Batch;
+                self.SceneBatches.Clear();
                 foreach ((string sceneName, (ActorId actorId, StringKV metadata)) in newServices)
                 {
                     self.AddOrUpdateLocalService(sceneName, actorId, metadata);
@@ -830,7 +833,7 @@ namespace ET.Server
 
                 bool synced = exists
                     ? await self.TrySyncRegisterSceneAsync(sceneName, version, actorId, metadata)
-                    : await self.TrySyncUnregisterSceneAsync(sceneName, version);
+                    : await self.TrySyncUnregisterSceneAsync(sceneName, version, actorId);
                 self = selfRef;
                 if (self == null)
                 {
@@ -924,7 +927,7 @@ namespace ET.Server
             }
         }
 
-        private static async ETTask<bool> TrySyncUnregisterSceneAsync(this ServiceDiscoveryAgent self, string sceneName, int version)
+        private static async ETTask<bool> TrySyncUnregisterSceneAsync(this ServiceDiscoveryAgent self, string sceneName, int version, ActorId owner)
         {
             if (self == null || string.IsNullOrEmpty(sceneName) || version <= 0)
             {
@@ -941,6 +944,7 @@ namespace ET.Server
             ActorId targetActorId = self.ServiceDiscoveryActorId;
             ServiceUnregisterRequest request = ServiceUnregisterRequest.Create();
             request.SceneName = sceneName;
+            request.Owner = owner;
 
             try
             {
@@ -1049,9 +1053,19 @@ namespace ET.Server
                 return;
             }
 
-            self.AddOrUpdateLocalService(sceneName, actorId, metadata);
             using ServiceInfoProto serviceInfoProto = ServiceDiscoveryHelper.CreateServiceInfoProto(sceneName, actorId, metadata);
-            self.NotifyProxySubscribers(1, serviceInfoProto);
+            self.PublishReplacement(serviceInfoProto);
+        }
+
+        public static bool IsCurrentPublisher(this ServiceDiscoveryAgent self, string sceneName, ActorId owner)
+        {
+            if (self.ProxySubscribers.TryGetValue(sceneName, out ActorId subscriber) && owner != default && subscriber != owner)
+                return false;
+            if (self.LocalPublishedServices.TryGetValue(sceneName, out var published))
+                return owner == default ? !published.Metadata.ContainsKey(ServiceMetaKey.ManagedReplica) : published.ActorId == owner;
+            if (!self.SceneNameServices.TryGetValue(sceneName, out EntityRef<ServiceInfo> infoRef)) return true;
+            ServiceInfo info = infoRef;
+            return info == null || (owner == default ? !info.Metadata.ContainsKey(ServiceMetaKey.ManagedReplica) : info.ActorId == owner);
         }
 
         public static void RemoveLocalServiceAfterUnregister(this ServiceDiscoveryAgent self, string sceneName)
@@ -1071,6 +1085,19 @@ namespace ET.Server
 
             self.RemoveOwnedLocalService(sceneName);
             self.RemoveLocalService(sceneName);
+        }
+
+        private static void PublishReplacement(this ServiceDiscoveryAgent self, ServiceInfoProto next)
+        {
+            if (self.TryCreateLocalServiceSnapshot(next.SceneName, out ServiceInfoProto previous))
+            {
+                using (previous)
+                {
+                    self.NotifyProxySubscribers(2, previous);
+                }
+            }
+            self.AddOrUpdateLocalService(next);
+            self.NotifyProxySubscribers(1, next);
         }
 
         private static void RemoveLocalService(this ServiceDiscoveryAgent self, string sceneName)
@@ -1195,7 +1222,8 @@ namespace ET.Server
                 if (!self.LocalPublishedServices.TryGetValue(sceneName, out (ActorId ActorId, StringKV Metadata) localService)
                     || localService.ActorId == default)
                 {
-                    snapshots.Add((sceneName, version, false, default, null));
+                    self.RemovedOwners.TryGetValue(sceneName, out ActorId owner);
+                    snapshots.Add((sceneName, version, false, owner, null));
                     continue;
                 }
 
@@ -1312,6 +1340,7 @@ namespace ET.Server
             if (!self.LocalPublishedServices.ContainsKey(sceneName))
             {
                 self.PublishedSceneVersions.Remove(sceneName);
+                self.RemovedOwners.Remove(sceneName);
             }
         }
 
@@ -1360,6 +1389,7 @@ namespace ET.Server
                 return;
             }
 
+            self.RemovedOwners.Remove(sceneName);
             self.LocalPublishedServices[sceneName] = (actorId, copiedMetadata);
             self.ScheduleLocalPublishedSceneSync(sceneName);
         }
@@ -1371,10 +1401,11 @@ namespace ET.Server
                 return;
             }
 
-            if (!self.LocalPublishedServices.Remove(sceneName))
+            if (!self.LocalPublishedServices.TryGetValue(sceneName, out var previous) || !self.LocalPublishedServices.Remove(sceneName))
             {
                 return;
             }
+            self.RemovedOwners[sceneName] = previous.ActorId;
 
             self.ScheduleLocalPublishedSceneSync(sceneName);
         }
@@ -1523,7 +1554,17 @@ namespace ET.Server
                 return;
             }
 
-            self.OnServiceChangeNotification(message.ChangeType, message.ServiceInfo);
+            foreach (ServiceInfoProto entry in message.ServiceInfo)
+            {
+                if (entry == null || string.IsNullOrEmpty(entry.SceneName)) continue;
+                if (message.Batch > 0)
+                {
+                    if (message.Batch <= self.SnapshotBatch ||
+                            (self.SceneBatches.TryGetValue(entry.SceneName, out long seen) && message.Batch <= seen)) continue;
+                    self.SceneBatches[entry.SceneName] = message.Batch;
+                }
+                self.OnServiceChangeNotification(message.ChangeType, entry, message.Batch > 0);
+            }
         }
 
         private static bool ShouldAcceptServiceChangeNotification(this ServiceDiscoveryAgent self, ServiceChangeNotification message)
@@ -1574,7 +1615,7 @@ namespace ET.Server
             return true;
         }
 
-        private static void OnServiceChangeNotification(this ServiceDiscoveryAgent self, int changeType, ServiceInfoProto serviceInfoProto)
+        private static void OnServiceChangeNotification(this ServiceDiscoveryAgent self, int changeType, ServiceInfoProto serviceInfoProto, bool authoritative = false)
         {
             if (!self.IsReady())
             {
@@ -1589,19 +1630,23 @@ namespace ET.Server
                         return;
                     }
 
-                    self.AddOrUpdateLocalService(serviceInfoProto);
-                    self.NotifyProxySubscribers(1, serviceInfoProto);
+                    self.PublishReplacement(serviceInfoProto);
                     break;
                 case 2:
                     if (serviceInfoProto != null)
                     {
-                        if (!self.SceneNameServices.ContainsKey(serviceInfoProto.SceneName))
+                        if (!self.TryCreateLocalServiceSnapshot(serviceInfoProto.SceneName, out ServiceInfoProto removed))
                         {
                             return;
                         }
 
-                        self.NotifyProxySubscribers(2, serviceInfoProto);
-                        self.RemoveLocalService(serviceInfoProto.SceneName);
+                        using (removed)
+                        {
+                            if (!authoritative && !ServiceDiscoveryHelper.IsSameService(removed.ActorId, removed.Metadata,
+                                    serviceInfoProto.ActorId, serviceInfoProto.Metadata)) return;
+                            self.NotifyProxySubscribers(2, removed);
+                            self.RemoveLocalService(serviceInfoProto.SceneName);
+                        }
                     }
 
                     break;

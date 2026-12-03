@@ -39,6 +39,28 @@ namespace ET.Server
                     return;
                 }
 
+                if (request.Metadata.ContainsKey(ServiceMetaKey.ManagedReplica))
+                {
+                    EntityRef<ServiceDiscoveryAgent> agentRef = agent;
+                    int incomingRpc = request.RpcId;
+                    try
+                    {
+                        using ServiceRegisterResponse accepted = await agent.ForwardToDiscoveryByFailover<ServiceRegisterResponse>(
+                                request, nameof(ServiceRegisterRequest));
+                        if (accepted.Error != ErrorCode.ERR_Success)
+                        {
+                            response.Error = accepted.Error;
+                            response.Message = accepted.Message;
+                            return;
+                        }
+                    }
+                    finally
+                    {
+                        request.RpcId = incomingRpc;
+                    }
+                    agent = agentRef;
+                    if (agent == null) throw new InvalidOperationException("service discovery agent stopped");
+                }
                 agent.UpsertLocalServiceAfterRegister(request.SceneName, request.ActorId, request.Metadata);
 
                 ServiceDiscoveryAgentProxyHeartbeat proxyHeartbeat = agent.GetComponent<ServiceDiscoveryAgentProxyHeartbeat>();

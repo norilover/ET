@@ -29,6 +29,8 @@ namespace ET
         /// </summary>
         [MemoryPackOrder(4)]
         public string Password { get; set; }
+        [MemoryPackOrder(5)]
+        public long LoginAttemptId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);
@@ -121,6 +123,8 @@ namespace ET
         /// </summary>
         [MemoryPackOrder(2)]
         public string Password { get; set; }
+        [MemoryPackOrder(3)]
+        public long LoginAttemptId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);

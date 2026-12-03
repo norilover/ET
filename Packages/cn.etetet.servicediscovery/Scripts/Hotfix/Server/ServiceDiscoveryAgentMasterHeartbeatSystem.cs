@@ -82,6 +82,7 @@ namespace ET.Server
                 {
                     using ServiceHeartbeatRequest request = ServiceHeartbeatRequest.Create();
                     request.AgentActorId = agentActorId;
+                    request.ReplicaSlot = IdGenerater.Instance.RegistrationSlot;
                     using ServiceHeartbeatResponse _ = await agent.MessageSender.Call(targetActorId, request, rpcTimeout)
                         as ServiceHeartbeatResponse;
                     success = true;

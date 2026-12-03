@@ -32,6 +32,7 @@ namespace ET.Server
 
             ServiceProxyDestroyUnregisterMessage message = ServiceProxyDestroyUnregisterMessage.Create();
             message.SceneName = self.RootName;
+            message.Owner = self.RootActor;
             MessageQueue.Instance.Send(scene.Fiber, self.AgentFiberInstanceId, message);
         }
 
@@ -45,6 +46,7 @@ namespace ET.Server
             }
 
             self.RootName = root.Name;
+            self.RootActor = root.GetActorId();
 
             self.ProcessInnerSender = root.GetComponent<ProcessInnerSender>();
             if (self.ProcessInnerSender == null)
@@ -109,6 +111,8 @@ namespace ET.Server
             request.ActorId = actorId;
             request.Metadata.Add(ServiceMetaKey.SceneType, sceneTypeName);
             request.Metadata.Add(ServiceMetaKey.Zone, root.Fiber.Zone.ToString());
+            int slot = IdGenerater.Instance.RegistrationSlot;
+            if (slot != 0) request.Metadata.Add(ServiceMetaKey.ManagedReplica, slot.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
             if (!ServiceDiscoveryHelper.TryValidateMetadataMap(metadata, nameof(ServiceRegisterRequest), nameof(ServiceRegisterRequest.Metadata),
                     out errorMessage))
@@ -147,6 +151,7 @@ namespace ET.Server
 
             ServiceUnregisterRequest request = ServiceUnregisterRequest.Create();
             request.SceneName = root.Name;
+            request.Owner = root.GetActorId();
             using ServiceUnregisterResponse _ = await self.ForwardToDiscoveryByFailover<ServiceUnregisterResponse>(request,
                 nameof(ServiceUnregisterRequest));
         }
@@ -585,7 +590,11 @@ namespace ET.Server
                         break;
                     }
 
-                    self.RemoveLocalService(serviceInfoProto.SceneName, true);
+                    if (self.SceneNameServices.TryGetValue(serviceInfoProto.SceneName, out EntityRef<ServiceInfo> registered) &&
+                            ServiceDiscoveryHelper.IsSameService(registered, serviceInfoProto.ActorId, serviceInfoProto.Metadata))
+                    {
+                        self.RemoveLocalService(serviceInfoProto.SceneName, true);
+                    }
                     break;
             }
         }

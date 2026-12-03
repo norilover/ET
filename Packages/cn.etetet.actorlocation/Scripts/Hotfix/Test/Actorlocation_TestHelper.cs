@@ -66,6 +66,7 @@ namespace ET.Test
             serviceInfoProto.SceneName = sceneName;
             serviceInfoProto.ActorId = actorId;
             serviceInfoProto.Metadata.Add(ServiceMetaKey.SceneType, SceneTypeSingleton.Instance.GetSceneName(SceneType.Location));
+            serviceInfoProto.Metadata.Add(ServiceMetaKey.Zone, zone.ToString());
             if (changeType == 1 && !priorityId.HasValue)
             {
                 priorityId = IdGenerater.Instance.GenerateId();

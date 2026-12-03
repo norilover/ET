@@ -21,6 +21,8 @@ namespace ET
         public long MapId { get; set; }
         [MemoryPackOrder(3)]
         public long UnitId { get; set; }
+        [MemoryPackOrder(4)]
+        public long AllocationId { get; set; }
         public override void Dispose()
         {
             ObjectPool.Recycle(this);

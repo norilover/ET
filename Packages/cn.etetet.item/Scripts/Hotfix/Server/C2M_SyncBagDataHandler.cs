@@ -3,34 +3,33 @@ namespace ET.Server
     /// <summary>
     /// 同步背包数据Handler
     /// </summary>
+    [FriendOf(typeof(UnitGateInfoComponent))]
     [MessageHandler(SceneType.Map)]
     public class C2M_SyncBagDataHandler : MessageLocationHandler<Unit, C2M_SyncBagData, M2C_SyncBagData>
     {
         protected override async ETTask Run(Unit unit, C2M_SyncBagData request, M2C_SyncBagData response)
         {
+            if (unit.GetComponent<MapWriterComponent>() != null)
+            {
+                EntityRef<Unit> unitRef = unit;
+                var current = await MapRoleProgressStore.ReadBinding(unit, unit.GetComponent<UnitGateInfoComponent>().SessionEpoch);
+                unit = unitRef;
+                if (unit == null || current == null)
+                {
+                    response.Error = ErrorCode.ERR_Cancel;
+                    return;
+                }
+                if (current.TryGetValue("Bag", out var bag))
+                {
+                    InventorySettlement.Restore(unit, bag.AsBsonBinaryData.Bytes, current["BagRevision"].ToInt64(), false);
+                }
+            }
             ItemComponent itemComponent = unit.GetComponent<ItemComponent>();
 
             // 设置背包容量
             response.Capacity = itemComponent.Capacity;
 
-            // 遍历所有物品
-            for (int i = 0; i < itemComponent.SlotItems.Count; ++i)
-            {
-                Item item = itemComponent.SlotItems[i];
-                if (item == null)
-                {
-                    continue;
-                }
-
-                ItemData itemData = ItemData.Create();
-                itemData.ItemId = item.Id;
-                itemData.SlotIndex = item.SlotIndex;
-                itemData.ConfigId = item.ConfigId;
-                itemData.Count = item.Count;
-                response.Items.Add(itemData);
-            }
-
-            await ETTask.CompletedTask;
+            ItemHelper.FillSnapshot(itemComponent, response.Items);
         }
     }
 }

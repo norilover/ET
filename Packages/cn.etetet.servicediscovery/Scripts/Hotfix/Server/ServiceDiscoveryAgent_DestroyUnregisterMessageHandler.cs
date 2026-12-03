@@ -34,6 +34,7 @@ namespace ET.Server
                 }
 
                 // Destroy阶段不再接收订阅通知，先从Agent侧移除订阅关系。
+                if (!agent.IsCurrentPublisher(proxySceneName, message.Owner)) return;
                 agent.UnsubscribeProxyServiceChange(proxySceneName);
 
                 agent.RemoveLocalServiceAfterUnregister(proxySceneName);

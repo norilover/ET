@@ -252,7 +252,7 @@ namespace ET.Server
         /// 注销服务
         /// </summary>
         public static async ETTask UnregisterServiceAsync(this ServiceDiscovery self, string sceneName,
-            bool requireActiveMaster = false)
+            bool requireActiveMaster = false, ActorId owner = default)
         {
             if (requireActiveMaster)
             {
@@ -265,7 +265,7 @@ namespace ET.Server
                 }
             }
 
-            bool removed = await self.RemoveServiceAsync(sceneName, true);
+            bool removed = await self.RemoveServiceAsync(sceneName, true, owner, requireActiveMaster);
             if (removed)
             {
                 Log.Debug($"Service unregistered: {sceneName}");
@@ -276,7 +276,7 @@ namespace ET.Server
         /// 注册 Agent（按进程地址聚合）
         /// </summary>
         public static async ETTask<List<ServiceInfoProto>> RegisterAgentAsync(this ServiceDiscovery self, ActorId agentActorId,
-            List<ServiceInfoProto> localServices)
+            List<ServiceInfoProto> localServices, int replicaSlot = 0)
         {
             List<ServiceInfoProto> snapshot = new();
             if (agentActorId == default)
@@ -286,6 +286,17 @@ namespace ET.Server
 
             EntityRef<ServiceDiscovery> selfRef = self;
             long now = self.GetMonotonicServerNow();
+            if (replicaSlot != 0)
+            {
+                if (replicaSlot < 1 || replicaSlot > ushort.MaxValue + 1)
+                    throw new ArgumentOutOfRangeException(nameof(replicaSlot));
+                if (self.ReplicaOwners.TryGetValue(replicaSlot, out ActorId current) && current.Address != agentActorId.Address &&
+                        self.GetOrAddAgentHeartbeat().AgentHeartbeatTimes.TryGetValue(current.Address, out long lastBeat) &&
+                        now - lastBeat <= self.GetOrAddAgentHeartbeat().HeartbeatTimeout)
+                    throw new InvalidOperationException($"Replica slot {replicaSlot - 1} is already in use by {current.Address}");
+                self.ReplicaOwners[replicaSlot] = agentActorId;
+                self.TouchAgentHeartbeat(agentActorId.Address, now);
+            }
             self.AgentActorIds.Remove(agentActorId.Address);
             await self.ApplyAgentLocalServicesAsync(agentActorId, localServices, now);
             self = selfRef;
@@ -294,6 +305,8 @@ namespace ET.Server
                 return snapshot;
             }
 
+            if (replicaSlot != 0 && (!self.ReplicaOwners.TryGetValue(replicaSlot, out ActorId active) || active != agentActorId))
+                throw new InvalidOperationException("Agent registration superseded");
             self.TouchAgentHeartbeat(agentActorId.Address, now);
             self.AgentActorIds[agentActorId.Address] = agentActorId;
 
@@ -315,13 +328,15 @@ namespace ET.Server
         /// <summary>
         /// 更新 Agent 心跳（按进程地址聚合）
         /// </summary>
-        public static async ETTask UpdateAgentHeartbeatAsync(this ServiceDiscovery self, ActorId agentActorId)
+        public static async ETTask UpdateAgentHeartbeatAsync(this ServiceDiscovery self, ActorId agentActorId, int replicaSlot = 0)
         {
             if (agentActorId == default)
             {
                 return;
             }
 
+            if (replicaSlot != 0 && (!self.ReplicaOwners.TryGetValue(replicaSlot, out ActorId owner) || owner != agentActorId))
+                throw new InvalidOperationException("Replica slot must be registered by this agent before heartbeat");
             self.TouchAgentHeartbeat(agentActorId.Address, self.GetMonotonicServerNow());
             self.AgentActorIds[agentActorId.Address] = agentActorId;
             await ETTask.CompletedTask;
@@ -428,8 +443,8 @@ namespace ET.Server
                 self.GetOrAddNotificationBuffer().PendingNotifications.Add(subscriberActorId, pending);
             }
 
-            string dedupeKey = $"{changeType}:{sceneName}";
-            pending[dedupeKey] = (changeType, sceneName, actorId, ServiceDiscoveryHelper.CloneMetadata(metadata));
+            // 每个场景只发送窗口末尾的状态。Proxy 的筛选由 Agent 依据本地旧快照差分。
+            pending[sceneName] = (changeType, sceneName, actorId, ServiceDiscoveryHelper.CloneMetadata(metadata));
         }
 
         private static void FlushPendingServiceChangeNotifications(this ServiceDiscovery self, bool force)
@@ -446,6 +461,7 @@ namespace ET.Server
             }
 
             MessageSender sender = self.Root().GetComponent<MessageSender>();
+            long batch = ++self.GetOrAddNotificationBuffer().LastBatch;
             int batchMaxItems = self.GetOrAddNotificationBuffer().NotificationBatchMaxItems > 0 ? self.GetOrAddNotificationBuffer().NotificationBatchMaxItems : 128;
             using ListComponent<ActorId> invalidTargets = ListComponent<ActorId>.Create();
             foreach ((ActorId subscriberActorId,
@@ -482,6 +498,7 @@ namespace ET.Server
                     {
                         ServiceChangeNotification notification = ServiceChangeNotification.Create();
                         notification.ChangeType = changeType;
+                        notification.Batch = batch;
                         notification.Epoch = self.GetOrAddLease().CurrentMasterEpoch;
                         notification.MasterActorId = self.GetOrAddLease().CurrentMasterActorId;
                         int itemCount = 0;
@@ -952,6 +969,7 @@ namespace ET.Server
             self.ClearServicesInMemory();
             self.GetOrAddAgentHeartbeat().AgentHeartbeatTimes.Clear();
             self.AgentActorIds.Clear();
+            self.ReplicaOwners.Clear();
             self.AgentOwnedSceneNames.Clear();
             self.ClearPendingServiceChangeBuffer();
         }
@@ -995,7 +1013,8 @@ namespace ET.Server
                 {
                     return;
                 }
-                await self.RemoveServiceAsync(sceneName, true);
+                if (self.Services.TryGetValue(sceneName, out EntityRef<ServiceInfo> row) && ((ServiceInfo)row)?.ActorId.Address == agentActorId.Address)
+                    await self.RemoveServiceAsync(sceneName, true, ((ServiceInfo)row).ActorId);
             }
 
             foreach ((string sceneName, (ActorId actorId, StringKV metadata)) in incomingServices)
@@ -1047,12 +1066,21 @@ namespace ET.Server
                     return null;
                 }
 
+                if (metadata != null && metadata.TryGetValue(ServiceMetaKey.ManagedReplica, out string claimed) &&
+                        (!int.TryParse(claimed, out int slot) || !self.ReplicaOwners.TryGetValue(slot, out ActorId owner) ||
+                        owner.Address != actorId.Address))
+                    throw new InvalidOperationException($"Process slot for {sceneName} has not been registered by its agent");
                 bool hasOldSnapshot = false;
                 ActorId oldActorId = default;
                 StringKV oldMetadata = null;
                 if (self.Services.TryGetValue(sceneName, out EntityRef<ServiceInfo> oldServiceRef))
                 {
                     ServiceInfo oldService = oldServiceRef;
+                    if (oldService != null && oldService.ActorId.Address != actorId.Address &&
+                            (oldService.Metadata.ContainsKey(ServiceMetaKey.ManagedReplica) || metadata?.ContainsKey(ServiceMetaKey.ManagedReplica) == true))
+                    {
+                        throw new InvalidOperationException($"Replica name {sceneName} is already registered at {oldService.ActorId.Address}");
+                    }
                     if (oldService != null && !ServiceDiscoveryHelper.IsSameService(oldService, actorId, metadata))
                     {
                         hasOldSnapshot = true;
@@ -1084,7 +1112,7 @@ namespace ET.Server
             }
         }
 
-        private static async ETTask<bool> RemoveServiceAsync(this ServiceDiscovery self, string sceneName, bool notify)
+        private static async ETTask<bool> RemoveServiceAsync(this ServiceDiscovery self, string sceneName, bool notify, ActorId owner, bool heartbeatTimeout = false)
         {
             EntityRef<ServiceDiscovery> selfRef = self;
             using (await self.Root().CoroutineLockComponent.Wait(CoroutineLockType.ServiceDiscoveryServiceMutation,
@@ -1096,6 +1124,12 @@ namespace ET.Server
                     return false;
                 }
 
+                if (!self.Services.TryGetValue(sceneName, out EntityRef<ServiceInfo> row)) return false;
+                ServiceInfo current = row;
+                if (current == null || (owner == default ? current.Metadata.ContainsKey(ServiceMetaKey.ManagedReplica) : current.ActorId != owner))
+                    return false;
+                if (heartbeatTimeout && self.GetOrAddAgentHeartbeat().AgentHeartbeatTimes.TryGetValue(current.ActorId.Address, out long renewed) &&
+                        self.GetMonotonicServerNow() - renewed <= self.GetOrAddAgentHeartbeat().HeartbeatTimeout) return false;
                 return self.RemoveServiceInMemory(sceneName, notify);
             }
         }

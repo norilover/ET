@@ -7,11 +7,22 @@ namespace ET.Server
     {
         protected override async ETTask Run(Unit unit, C2M_SubmitQuest request, M2C_SubmitQuest response)
         {
-            // 获取QuestComponent
+            if (request.QuestId < int.MinValue || request.QuestId > int.MaxValue)
+            {
+                response.Error = TextConstDefine.Quest_NotFinish;
+                return;
+            }
             QuestComponent questComponent = unit.GetComponent<QuestComponent>();
+            int questId = (int)request.QuestId;
+            if (questComponent.FinishedQuests.Contains(questId))
+            {
+                return;
+            }
+
             Quest quest = questComponent.GetQuest(request.QuestId);
             if (quest == null)
             {
+                response.Error = TextConstDefine.Quest_NotFinish;
                 Log.Warning($"submit not found quest: {request.QuestId}");
                 return;
             }
@@ -41,9 +52,16 @@ namespace ET.Server
                 return;
             }
             
-            // 完成任务
-            QuestHelper.SubmitQuest(unit, quest.Id);
-            await ETTask.CompletedTask;
+
+            if (unit.GetComponent<MapWriterComponent>() != null)
+            {
+                EntityRef<Unit> unitRef = unit;
+                await MapRoleProgressStore.FinishQuest(unit, questId);
+                unit = unitRef;
+                if (unit == null) return;
+            }
+
+            QuestHelper.SubmitQuest(unit, questId);
         }
     }
 }

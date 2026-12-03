@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Net;
 using System.Net.Sockets;
 
@@ -38,22 +38,38 @@ namespace ET.Client
                 C2R_Login c2RLogin = C2R_Login.Create();
                 c2RLogin.Account = account;
                 c2RLogin.Password = password;
+                c2RLogin.LoginAttemptId = request.LoginAttemptId;
                 r2CLogin = (R2C_Login)await session.Call(c2RLogin);
             }
 
-            // 创建一个gate Session,并且保存到SessionComponent中
+            if (r2CLogin.Error != ErrorCode.ERR_Success)
+            {
+                response.Error = r2CLogin.Error;
+                response.Message = r2CLogin.Message;
+                return;
+            }
+            // 仅在 Gate 成功验票后公布会话。
             netComponent = netComponentRef;
             Session gateSession = await netComponent.CreateRouterSession(NetworkHelper.ToIPEndPoint(r2CLogin.Address), account, password);
-            gateSession.AddComponent<ClientSessionErrorComponent>();
-            root = rootRef;
-            root.AddComponent<SessionComponent>().Session = gateSession;
+            EntityRef<Session> gateSessionRef = gateSession;
             C2G_LoginGate c2GLoginGate = C2G_LoginGate.Create();
             c2GLoginGate.Key = r2CLogin.Key;
             c2GLoginGate.GateId = r2CLogin.GateId;
             G2C_LoginGate g2CLoginGate = (G2C_LoginGate)await gateSession.Call(c2GLoginGate);
 
 
-            Log.Debug("登陆gate成功!");
+            gateSession = gateSessionRef;
+            if (g2CLoginGate.Error != ErrorCode.ERR_Success || gateSession == null)
+            {
+                response.Error = g2CLoginGate.Error != 0 ? g2CLoginGate.Error : ErrorCode.ERR_GateLoginUnavailable;
+                response.Message = g2CLoginGate.Message;
+                gateSession?.Dispose();
+                return;
+            }
+            gateSession.AddComponent<ClientSessionErrorComponent>();
+            root = rootRef;
+            root.AddComponent<SessionComponent>().Session = gateSession;
+            Log.Debug("Gate login succeeded");
 
             response.PlayerId = g2CLoginGate.PlayerId;
         }

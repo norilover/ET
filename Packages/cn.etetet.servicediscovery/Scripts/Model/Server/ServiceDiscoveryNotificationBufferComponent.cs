@@ -10,6 +10,7 @@ namespace ET.Server
         public int NotificationBatchMaxItems = 128;
 
         public long LastNotificationFlushTime;
+        public long LastBatch;
 
         public Dictionary<ActorId, Dictionary<string, (int ChangeType, string SceneName, ActorId ActorId, StringKV Metadata)>>
             PendingNotifications = new();

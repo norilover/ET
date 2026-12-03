@@ -11,6 +11,8 @@ message G2Map_EnterMap // IRequest
 	string MapName = 4;
 	int64 MapId = 5;
 	int32 UnitConfigId = 6;
+    int64 SessionEpoch = 7;
+    ActorId FailedActor = 8;
 }
 
 message Map2G_EnterMap // IResponse
@@ -28,6 +30,8 @@ message M2M_UnitTransferRequest // IRequest, IEntityMessage
 	bytes UnitBytes = 3;
 	repeated bytes EntityBytes = 4;
 	bool ChangeScene = 5;
+    int64 MoveId = 6;
+    int64 RoleId = 7;
 }
 
 message M2M_UnitTransferResponse // IResponse
@@ -36,4 +40,70 @@ message M2M_UnitTransferResponse // IResponse
 	int32 Error = 2;
 	string Message = 3;
 	ActorId NewActorId = 4;
+}
+
+// ResponseType Map2G_RebindSession
+message G2Map_RebindSession // ILocationRequest
+{
+    int32 RpcId = 1;
+    ActorId GateActorId = 2;
+    int64 SessionEpoch = 3;
+}
+
+message Map2G_RebindSession // ILocationResponse
+{
+    int32 RpcId = 1;
+    int32 Error = 2;
+    string Message = 3;
+}
+
+// ResponseType MessageResponse
+message G2Map_SessionInput // ILocationRequest
+{
+    int32 RpcId = 1;
+    int64 SessionEpoch = 2;
+    ActorId GateActorId = 3;
+    int32 Opcode = 4;
+    bytes Payload = 5;
+}
+
+// ResponseType Location2Map_ResolveMove
+message Map2Location_ResolveMove // IRequest
+{
+    int32 RpcId = 1;
+    int64 RoleId = 2;
+    int64 SessionEpoch = 3;
+    int64 MoveId = 4;
+    bool CancelPrepared = 5;
+    bool ReconcileAbandoned = 6;
+}
+
+message Location2Map_ResolveMove // IResponse
+{
+    int32 RpcId = 1;
+    int32 Error = 2;
+    string Message = 3;
+    ActorId Actor = 4;
+    bool Committed = 5;
+    int64 MoveId = 6;
+    ActorId Source = 7;
+}
+
+// ResponseType Map2Map_ActivateMove
+message M2M_ActivateMove // ILocationRequest
+{
+    int32 RpcId = 1;
+    int64 MoveId = 2;
+}
+
+message Map2Map_ActivateMove // ILocationResponse
+{
+    int32 RpcId = 1;
+    int32 Error = 2;
+    string Message = 3;
+}
+
+message M2M_ReleaseMoveSource // IMessage
+{
+    int64 MoveId = 1;
 }

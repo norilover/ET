@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Net;
 
 namespace ET.Server
@@ -16,6 +16,10 @@ namespace ET.Server
             root.AddComponent<CoroutineLockComponent>();
             root.AddComponent<ProcessInnerSender>();
             root.AddComponent<MessageSender>();
+            if (fiberInit.Fiber.GetSingleton<ServiceDiscoveryBootstrapSingleton>() == null)
+            {
+                root.AddComponent<DBManagerComponent>();
+            }
             UnitComponent unitComponent = root.AddComponent<UnitComponent>();
             
             root.AddComponent<AOIManagerComponent>();
@@ -28,6 +32,12 @@ namespace ET.Server
 
             if (mapName != "GateMap")
             {
+                if (root.GetComponent<DBManagerComponent>() != null)
+                {
+                    await MapInstanceLeaseHelper.Start(root);
+                    root = rootRef;
+                }
+
                 // 加载场景寻路数据
                 await NavmeshComponent.Instance.Load(mapName);
             }
@@ -62,6 +72,8 @@ namespace ET.Server
                 {
                     {ServiceMetaKey.SceneType, SceneTypeSingleton.Instance.GetSceneName(SceneType.MapManager)},
                 });
+            root = rootRef;
+            if (root?.GetComponent<MapInstanceLeaseComponent>() != null) OfflineRoleCleanup.Monitor(root).Coroutine();
         }
     }
 }

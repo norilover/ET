@@ -16,6 +16,21 @@ namespace ET.Server
         {
         }
 
+        [EntitySystem]
+        private static void Deserialize(this QuestComponent self)
+        {
+            self.QuestObjectives.Clear();
+            foreach (Entity child in self.Children.Values)
+            {
+                Quest quest = (Quest)child;
+                foreach (Entity entry in quest.Children.Values)
+                {
+                    QuestObjective objective = (QuestObjective)entry;
+                    self.QuestObjectives.Add(objective.GetConfig().Type, objective);
+                }
+            }
+        }
+
         public static HashSet<EntityRef<QuestObjective>> GetQuestObjectiveByType(this QuestComponent self, QuestObjectiveType questObjectiveType)
         {
             HashSet<EntityRef<QuestObjective>> questObjectives;

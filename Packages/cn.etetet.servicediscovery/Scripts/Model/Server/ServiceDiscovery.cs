@@ -23,6 +23,7 @@ namespace ET.Server
         /// Agent 路由表（按进程地址路由到ServiceDiscoveryAgent ActorId）。
         /// </summary>
         public Dictionary<Address, ActorId> AgentActorIds = new();
+        public Dictionary<int, ActorId> ReplicaOwners = new();
 
         /// <summary>
         /// 记录每个 Agent 最近一次注册重放声明拥有的服务名集合。

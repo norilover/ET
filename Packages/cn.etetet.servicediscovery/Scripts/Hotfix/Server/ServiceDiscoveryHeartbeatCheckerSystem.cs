@@ -54,19 +54,19 @@ namespace ET.Server
                 Log.Warning($"ServiceDiscovery agent heartbeat timeout, removing services on address: {address}");
                 serviceDiscovery.GetOrAddAgentHeartbeat().AgentHeartbeatTimes.Remove(address);
                 serviceDiscovery.AgentActorIds.Remove(address);
-                using ListComponent<string> timeoutScenes = ListComponent<string>.Create();
+                using ListComponent<(string Name, ActorId Owner)> timeoutScenes = ListComponent<(string, ActorId)>.Create();
                 foreach ((string sceneName, EntityRef<ServiceInfo> serviceRef) in serviceDiscovery.Services)
                 {
                     ServiceInfo serviceInfo = serviceRef;
                     if (serviceInfo != null && serviceInfo.ActorId.Address == address)
                     {
-                        timeoutScenes.Add(sceneName);
+                        timeoutScenes.Add((sceneName, serviceInfo.ActorId));
                     }
                 }
 
-                foreach (string sceneName in timeoutScenes)
+                foreach ((string sceneName, ActorId owner) in timeoutScenes)
                 {
-                    serviceDiscovery.UnregisterServiceAsync(sceneName, true).Coroutine();
+                    serviceDiscovery.UnregisterServiceAsync(sceneName, true, owner).Coroutine();
                 }
             }
         }

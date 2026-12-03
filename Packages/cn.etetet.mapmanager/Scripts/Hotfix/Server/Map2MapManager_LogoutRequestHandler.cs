@@ -1,20 +1,27 @@
 namespace ET.Server
 {
     [MessageHandler(SceneType.MapManager)]
-    public class Map2MapManager_LogoutRequestHandler: MessageHandler<Scene, Map2MapManager_LogoutRequest, Map2MapManager_LogoutResponse>
+    public class Map2MapManager_LogoutRequestHandler : MessageHandler<Scene, Map2MapManager_LogoutRequest, Map2MapManager_LogoutResponse>
     {
         protected override async ETTask Run(Scene root, Map2MapManager_LogoutRequest request, Map2MapManager_LogoutResponse response)
         {
-            MapManagerComponent mapManagerComponent = root.GetComponent<MapManagerComponent>();
-            MapCopy mapCopy = mapManagerComponent.GetMap(request.MapName, request.MapId);
-            if (mapCopy == null)
+            using var work = new MapAllocatorRequest(root.GetComponent<MapManagerComponent>());
+            if (!work.Accepted) { response.Error = ErrorCode.ERR_Cancel; return; }
+            string name = request.MapName;
+            long id = request.MapId, player = request.UnitId;
+            EntityRef<Scene> rootRef = root;
+            using var guard = await root.CoroutineLockComponent.Wait(CoroutineLockType.MapPlacement, name.GetLongHashCode());
+            root = rootRef;
+            MapManagerComponent manager = root.GetComponent<MapManagerComponent>();
+            if (!manager.AcceptsWork()) { response.Error = ErrorCode.ERR_Cancel; return; }
+            MapCopy copy = manager.GetMap(name, id);
+            if (copy == null) return;
+            if (copy.Status == MapCopyStatus.WaitFinish) return;
+            try
             {
-                return;
+                await MapRosterRecovery.Notify(copy, player, false);
             }
-
-            mapCopy.Players.Remove(request.UnitId);
-            
-            await ETTask.CompletedTask;
+            catch (RpcException e) when (e.Error == ErrorCode.ERR_Cancel) { response.Error = e.Error; }
         }
     }
 }

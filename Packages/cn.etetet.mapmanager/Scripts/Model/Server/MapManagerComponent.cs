@@ -29,12 +29,20 @@ namespace ET.Server
         
         // 等待进入的玩家, key 为玩家id，value为进入副本的时间
         public Dictionary<long, long> WaitEnterPlayer = new();
+        public Dictionary<long, long> WaitAllocations = new();
         
         public MapCopyStatus Status = MapCopyStatus.Running;
 
         public long MergeTime = 0;
 
         public long FiberId;
+        public long MapLease;
+        public ActorId MapActor;
+        public ActorId HostActor;
+        public string HostName;
+        public string HostBoot;
+        public long CreationId;
+        public bool Restored;
     }
     
     
@@ -42,6 +50,20 @@ namespace ET.Server
     [ComponentOf(typeof(Scene))]
     public class MapManagerComponent: Entity, IAwake
     {
+        public const int LeaseMs = 16000;
+        public const int PendingGraceMs = 60000;
+        public string Boot;
+        public long Epoch;
+        public long RestoringEpoch;
+        public long Deadline;
+        public bool Ready;
+        public bool HandoffPending;
+        public int Requests;
+        public string LastRefusedHost;
+        public long HostRetryAfter;
+        public string DrainFile;
+        public const int RemovalRetryMs = 5000;
+        public bool RemoteAllocation;
         public Dictionary<string, EntityRef<MapInfo>> MapInfos = new();
     }
 }

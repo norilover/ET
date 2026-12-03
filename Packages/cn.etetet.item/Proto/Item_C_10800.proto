@@ -3,11 +3,12 @@ package ET;
 
 // 使用物品请求
 // ResponseType M2C_UseItem
-message C2M_UseItem // ILocationRequest
+message C2M_UseItem // ILocationRequest, IPersistentOperation
 {
 	int32 RpcId = 1;
 	int64 ItemId = 2; // 物品ID
 	int32 Count = 3; // 使用数量
+	int64 OperationId = 4; // 首次操作生成，超时重试复用
 }
 
 message M2C_UseItem // ILocationResponse
@@ -59,11 +60,12 @@ message M2C_UpdateBagCapacity // IMessage
 
 // 物品移动/交换槽位
 // ResponseType M2C_MoveItem
-message C2M_MoveItem // ILocationRequest
+message C2M_MoveItem // ILocationRequest, IPersistentOperation
 {
 	int32 RpcId = 1;
 	int64 ItemId = 2; // 要移动的物品ID
 	int32 ToSlot = 3; // 目标槽位
+	int64 OperationId = 4; // 首次操作生成，超时重试复用
 }
 
 message M2C_MoveItem // ILocationResponse
@@ -75,11 +77,12 @@ message M2C_MoveItem // ILocationResponse
 
 // 丢弃物品
 // ResponseType M2C_DiscardItem
-message C2M_DiscardItem // ILocationRequest
+message C2M_DiscardItem // ILocationRequest, IPersistentOperation
 {
 	int32 RpcId = 1;
 	int64 ItemId = 2; // 物品ID
 	int32 Count = 3; // 丢弃数量
+	int64 OperationId = 4; // 首次操作生成，超时重试复用
 }
 
 message M2C_DiscardItem // ILocationResponse
@@ -91,9 +94,10 @@ message M2C_DiscardItem // ILocationResponse
 
 // 整理背包
 // ResponseType M2C_SortBag
-message C2M_SortBag // ILocationRequest
+message C2M_SortBag // ILocationRequest, IPersistentOperation
 {
 	int32 RpcId = 1;
+	int64 OperationId = 2; // 首次操作生成，超时重试复用
 }
 
 message M2C_SortBag // ILocationResponse

@@ -17,7 +17,16 @@ namespace ET.Server
 
         public static async ETTask Create(this GateMapComponent self, long id)
         {
-            self.Fiber = await self.Fiber().CreateFiber(id, SceneType.Map, $"GateMap@{id}");
+            EntityRef<GateMapComponent> selfRef = self;
+            Fiber owner = self.Fiber();
+            Fiber map = await owner.CreateFiber(id, SceneType.Map, $"GateMap@{id}");
+            self = selfRef;
+            if (self == null)
+            {
+                await owner.RemoveFiber(map.Id);
+                throw new RpcException(ErrorCode.ERR_Cancel, "Gate player disposed while creating staging map");
+            }
+            self.Fiber = map;
         }
     }
 }

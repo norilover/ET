@@ -5,6 +5,7 @@ namespace ET
         public const string SceneType = nameof(SceneType);
         public const string Zone = nameof(Zone);
         public const string ActorId = nameof(ActorId);
+        public const string ManagedReplica = nameof(ManagedReplica);
         public const string PriorityId = nameof(PriorityId);
         public const string InnerIPOuterPort = nameof(InnerIPOuterPort);
         public const string OuterIPOuterPort = nameof(OuterIPOuterPort);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
@@ -19,5 +19,9 @@ namespace ET.Server
         public Queue<uint> checkTimeout = new();
 
         public long LastCheckTime = 0;
+        public string DrainFile;
+        public string Boot;
+        public bool Ready;
+        public int Connected;
     }
 }

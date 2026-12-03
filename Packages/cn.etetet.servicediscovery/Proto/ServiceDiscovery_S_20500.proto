@@ -23,6 +23,7 @@ message ServiceUnregisterRequest // IRequest
 {
 	int32 RpcId = 1;
 	string SceneName = 2;
+	ActorId Owner = 3;
 }
 
 message ServiceUnregisterResponse // IResponse
@@ -38,6 +39,7 @@ message ServiceHeartbeatRequest // IRequest
 	int32 RpcId = 1;
 	string SceneName = 2;
 	ActorId AgentActorId = 3;
+	int32 ReplicaSlot = 4;
 }
 
 message ServiceHeartbeatResponse // IResponse
@@ -53,6 +55,7 @@ message ServiceAgentRegisterRequest // IRequest
 	int32 RpcId = 1;
 	ActorId AgentActorId = 2;
 	repeated ServiceInfoProto LocalServices = 3;
+	int32 ReplicaSlot = 4;
 }
 
 message ServiceAgentRegisterResponse // IResponse
@@ -61,6 +64,7 @@ message ServiceAgentRegisterResponse // IResponse
 	int32 Error = 2;
 	string Message = 3;
 	repeated ServiceInfoProto Services = 4;
+	int64 Batch = 5;
 }
 
 // ResponseType ServiceQueryResponse
@@ -117,12 +121,14 @@ message ServiceChangeNotification // IMessage
 	int64 Epoch = 2;
 	ActorId MasterActorId = 3;
 	repeated ServiceInfoProto ServiceInfo = 4;
+	int64 Batch = 5;
 }
 
 // Proxy销毁时单向通知Agent执行注销
 message ServiceProxyDestroyUnregisterMessage // IMessage
 {
 	string SceneName = 1;
+	ActorId Owner = 2;
 }
 
 // 服务信息Proto定义

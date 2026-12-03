@@ -10,6 +10,7 @@ message A2MapManager_GetMapRequest // IRequest
 	string MapName = 2;
 	int64 MapId = 3;
 	int64 UnitId = 4;
+    int64 AllocationId = 5;
 }
 
 message A2MapManager_GetMapResponse // IResponse

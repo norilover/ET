@@ -26,12 +26,16 @@ message M2C_CreateUnits // ICurrentMessage
 message M2C_CreateMyUnit // ICurrentMessage
 {
 	UnitInfo Unit = 1;
+	bool HasInventory = 2;
+	int32 BagCapacity = 3;
+	repeated ItemData BagItems = 4;
 }
 
 message M2C_StartSceneChange // IMessage
 {
 	int64 SceneId = 1;
 	string SceneName = 2;
+    bool RestoreSnapshot = 3;
 }
 
 message M2C_RemoveUnits // ICurrentMessage

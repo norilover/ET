@@ -6,6 +6,7 @@ namespace ET.Client
         {
             Scene currentScene = EntitySceneFactory.CreateScene(currentScenesComponent, id, SceneType.Current, name);
             currentScene.AddComponent<MailBoxComponent, int>(MailBoxType.UnOrderedMessage);
+            currentScene.AddComponent<ObjectWait>();
             currentScenesComponent.Scene = currentScene;
             
             EventSystem.Instance.Publish(currentScene, new AfterCreateCurrentScene());

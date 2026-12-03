@@ -64,6 +64,9 @@ namespace ET.Server
         /// 待同步到主节点的本地服务场景名集合。
         /// </summary>
         public HashSet<string> DirtyPublishedScenes = new();
+        public Dictionary<string, ActorId> RemovedOwners = new();
+        public long SnapshotBatch;
+        public Dictionary<string, long> SceneBatches = new();
 
         /// <summary>
         /// 按 scene 记录本地服务变更版本，用于增量同步去重。

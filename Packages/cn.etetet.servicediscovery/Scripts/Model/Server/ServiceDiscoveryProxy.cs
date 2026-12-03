@@ -33,6 +33,7 @@ namespace ET.Server
         private EntityRef<ProcessInnerSender> processInnerSender;
 
         public string RootName;
+        public ActorId RootActor;
 
         public int ServiceResolveRetryTimes;
 

@@ -4,5 +4,7 @@ namespace ET.Server
     public class UnitGateInfoComponent: Entity, IAwake, ITransfer
     {
         public ActorId ActorId;
+        public long SessionEpoch;
+        public bool RestoreSnapshotOnEntry;
     }
 }

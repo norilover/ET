@@ -1,3 +1,56 @@
 syntax = "proto3";
 
 package ET;
+
+// ResponseType MapHost_CreateResponse
+message MapHost_CreateRequest // IRequest
+{
+    int32 RpcId = 1;
+    string MapName = 2;
+    int64 MapId = 3;
+    int64 CreationId = 4;
+    string HostBoot = 5;
+}
+
+message MapHost_CreateResponse // IResponse
+{
+    int32 RpcId = 1;
+    int32 Error = 2;
+    string Message = 3;
+    ActorId MapActorId = 4;
+    int64 LeaseId = 5;
+    bool Accepting = 6;
+    bool Retired = 7;
+}
+
+// ResponseType MapHost_RemoveResponse
+message MapHost_RemoveRequest // IRequest
+{
+    int32 RpcId = 1;
+    int64 CreationId = 2;
+    string HostBoot = 3;
+}
+
+message MapHost_RemoveResponse // IResponse
+{
+    int32 RpcId = 1;
+    int32 Error = 2;
+    string Message = 3;
+}
+
+// ResponseType Map_QueryAdmissionResponse
+message Map_QueryAdmission // IRequest
+{
+    int32 RpcId = 1;
+}
+
+message Map_QueryAdmissionResponse // IResponse
+{
+    int32 RpcId = 1;
+    int32 Error = 2;
+    string Message = 3;
+    int64 LeaseId = 4;
+    bool Accepting = 5;
+    bool Retired = 6;
+    bool HostDraining = 7;
+}

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Net;
 using Unity.Mathematics;
 
@@ -36,6 +36,7 @@ namespace ET
             World.Instance.AddSingleton<MessageQueue>();
             
             LogMsg logMsg = World.Instance.AddSingleton<LogMsg>();
+            LoginMessageLogHelper.IgnoreSensitiveMessages();
             logMsg.AddIgnore(typeof(C2G_Ping));
             logMsg.AddIgnore(typeof(G2C_Ping));
             logMsg.AddIgnore(typeof(MessageResponse));

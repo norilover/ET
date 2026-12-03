@@ -15,10 +15,11 @@ namespace ET.Client
         [EntitySystem]
         private static void Destroy(this ClientSenderComponent self)
         {
-            self.RemoveFiberAsync().Coroutine();
+            self.LoginPassword = null;
+            self.CloseConnection().Coroutine();
         }
 
-        private static async ETTask RemoveFiberAsync(this ClientSenderComponent self)
+        public static async ETTask CloseConnection(this ClientSenderComponent self)
         {
             if (self.fiberId == 0)
             {
@@ -33,12 +34,12 @@ namespace ET.Client
         public static async ETTask DisposeAsync(this ClientSenderComponent self)
         {
             EntityRef<ClientSenderComponent> selfRef = self;
-            await self.RemoveFiberAsync();
+            await self.CloseConnection();
             self = selfRef;
             self?.Dispose();
         }
 
-        public static async ETTask<long> LoginAsync(this ClientSenderComponent self, string address, string account, string password)
+        public static async ETTask<long> LoginAsync(this ClientSenderComponent self, string address, string account, string password, long loginAttemptId = 0)
         {
             EntityRef<ClientSenderComponent> selfRef = self;
             if (string.IsNullOrWhiteSpace(address))
@@ -46,19 +47,58 @@ namespace ET.Client
                 throw new Exception("router manager address is empty.");
             }
 
-            self.fiberId = await self.Fiber().CreateFiber(SchedulerType.ThreadPool, IdGenerater.Instance.GenerateId(), SceneType.NetClient, "NetClient");
+            await self.CloseConnection();
             self = selfRef;
+            if (self == null)
+            {
+                throw new RpcException(ErrorCode.ERR_Cancel, "login cancelled");
+            }
+            Fiber owner = self.Fiber();
+            long netFiberId = await owner.CreateFiber(SchedulerType.ThreadPool, IdGenerater.Instance.GenerateId(), SceneType.NetClient, "NetClient");
+            self = selfRef;
+            if (self == null)
+            {
+                await owner.RemoveFiber(netFiberId);
+                throw new RpcException(ErrorCode.ERR_Cancel, "login cancelled");
+            }
+            self.fiberId = netFiberId;
             self.FiberInstanceId = new FiberInstanceId(self.fiberId);
 
             Main2NetClient_Login main2NetClientLogin = Main2NetClient_Login.Create();
             main2NetClientLogin.OwnerFiberId = self.Fiber().Id;
             main2NetClientLogin.Account = account;
             main2NetClientLogin.Password = password;
+            main2NetClientLogin.LoginAttemptId = loginAttemptId == 0 ? OperationIdGenerator.NewId() : loginAttemptId;
             main2NetClientLogin.Address = address;
             
-            NetClient2Main_Login response = await self.Root().GetComponent<ProcessInnerSender>().Call(self.FiberInstanceId, main2NetClientLogin) as NetClient2Main_Login;
-            
-            return response.PlayerId;
+            try
+            {
+                using NetClient2Main_Login response = (NetClient2Main_Login)await self.Root().GetComponent<ProcessInnerSender>().Call(self.FiberInstanceId, main2NetClientLogin);
+                if (response.Error != ErrorCode.ERR_Success)
+                {
+                    throw new RpcException(response.Error, response.Message);
+                }
+
+                self = selfRef;
+                if (self == null || self.fiberId != netFiberId)
+                {
+                    throw new RpcException(ErrorCode.ERR_Cancel, "login cancelled");
+                }
+
+                self.LoginAddress = address;
+                self.LoginAccount = account;
+                self.LoginPassword = password;
+                return response.PlayerId;
+            }
+            catch
+            {
+                self = selfRef;
+                if (self != null && self.fiberId == netFiberId)
+                {
+                    await self.CloseConnection();
+                }
+                throw;
+            }
         }
 
         public static void Send(this ClientSenderComponent self, IMessage message)
@@ -70,6 +110,10 @@ namespace ET.Client
 
         public static async ETTask<IResponse> Call(this ClientSenderComponent self, IRequest request, bool needException = true)
         {
+            if (request is IPersistentOperation operation && operation.OperationId == 0)
+            {
+                operation.OperationId = OperationIdGenerator.NewId();
+            }
             A2NetClient_Request a2NetClientRequest = A2NetClient_Request.Create();
             a2NetClientRequest.MessageObject = request;
             

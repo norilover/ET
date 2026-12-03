@@ -23,3 +23,9 @@ dotnet build ET.sln
 ```powershell
 "Test --Name=Actorlocation_.*" | dotnet ./Bin/ET.App.dll --SceneName=Test
 ```
+
+## 区服主节点写权
+
+生产 Location 只从同区候选选取主节点。区服 Mongo 库的 LocationPrimaryLease 使用数据库时间、启动实例与递增任期；每次路由读在事务中取得权威快照，更新和删除在事务中实际写同一租约行，避免隔离旧主覆盖新主。原 LocationInfo 集合格式保持兼容。新旧 Location 写入者不可同时上线；旧程序没有存储侧任期校验。生产环境要求支持事务的 Mongo 副本集。每区租约记录的写竞争需要用实际路由变更及查找峰值压测。
+
+Actorlocation_PrimaryLeaseFencing_Test 在具有多数派的 Mongo 副本集上验证旧主更新和删除被拒绝。已有使用测试引导组件的测试场景仍可使用原有独立数据库测试。

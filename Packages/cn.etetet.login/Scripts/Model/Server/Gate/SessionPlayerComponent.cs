@@ -1,9 +1,11 @@
-﻿namespace ET.Server
+namespace ET.Server
 {
 	[ComponentOf(typeof(Session))]
 	public class SessionPlayerComponent : Entity, IAwake, IDestroy
 	{
-		private EntityRef<Player> player;
+		public long LoginKey;
+        public long SessionEpoch;
+        private EntityRef<Player> player;
 
 		public Player Player
 		{

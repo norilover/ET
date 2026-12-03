@@ -63,7 +63,7 @@ namespace ET.Server
         private static string GetPrimaryLocationSceneName(this LocationProxyComponent self)
         {
             ServiceDiscoveryProxy serviceDiscoveryProxy = self.Root().GetComponent<ServiceDiscoveryProxy>();
-            List<ServiceInfo> serviceInfos = serviceDiscoveryProxy.GetBySceneType(SceneType.Location);
+            List<ServiceInfo> serviceInfos = serviceDiscoveryProxy.GetBySceneTypeAndZone(SceneType.Location, self.Zone());
             if (serviceInfos.Count == 0)
             {
                 throw new RpcException(ErrorCode.ERR_LocationPrimaryUnavailable, $"not found location scene in zone: {self.Zone()}");
@@ -101,7 +101,7 @@ namespace ET.Server
                 $"location proxy clear primary reason: {reason} old: {oldPrimarySceneName}({oldPriorityId}) scene: {self.Root().Name}");
         }
 
-        private static async ETTask<IResponse> CallPrimaryWithRetry(this LocationProxyComponent self, long key, IRequest request)
+        public static async ETTask<IResponse> CallPrimaryWithRetry(this LocationProxyComponent self, long key, IRequest request)
         {
             EntityRef<LocationProxyComponent> selfRef = self;
             int retryCount = 0;

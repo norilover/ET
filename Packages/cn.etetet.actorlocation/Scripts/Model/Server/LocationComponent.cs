@@ -9,6 +9,8 @@ namespace ET.Server
         public const string DBName = "Share";
 
         public const string RouteCollection = "LocationInfo";
+        public const string LeaseCollection = "LocationPrimaryLease";
+        public const int LeaseMilliseconds = 5000;
     }
 
     public struct LocationTypeState
@@ -23,6 +25,9 @@ namespace ET.Server
     [ChildOf(typeof(LocationComponent))]
     public class LocationInfo: Entity, IAwake, IDestroy
     {
+        [BsonIgnoreIfNull]
+        public string RouteRevision;
+
         [BsonDictionaryOptions(DictionaryRepresentation.ArrayOfArrays)]
         public Dictionary<int, LocationTypeState> TypeStates = new();
     }
@@ -30,6 +35,7 @@ namespace ET.Server
     [ComponentOf(typeof(Scene))]
     public class LocationComponent: Entity, IAwake
     {
+        public string LeaseOwner;
         public bool IsPrimaryLocation;
 
         public string PrimaryLocationSceneName;

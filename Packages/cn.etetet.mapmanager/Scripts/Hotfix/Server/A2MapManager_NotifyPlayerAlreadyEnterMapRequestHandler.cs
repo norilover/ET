@@ -1,22 +1,32 @@
-﻿
 namespace ET.Server
 {
     [MessageHandler(SceneType.MapManager)]
-    public class A2MapManager_NotifyPlayerAlreadyEnterMapRequestHandler: MessageHandler<Scene, A2MapManager_NotifyPlayerAlreadyEnterMapRequest, A2MapManager_NotifyPlayerAlreadyEnterMapResponse>
+    public class A2MapManager_NotifyPlayerAlreadyEnterMapRequestHandler : MessageHandler<Scene, A2MapManager_NotifyPlayerAlreadyEnterMapRequest, A2MapManager_NotifyPlayerAlreadyEnterMapResponse>
     {
         protected override async ETTask Run(Scene root, A2MapManager_NotifyPlayerAlreadyEnterMapRequest request, A2MapManager_NotifyPlayerAlreadyEnterMapResponse response)
         {
-            MapManagerComponent mapManagerComponent = root.GetComponent<MapManagerComponent>();
-            MapCopy mapCopy = mapManagerComponent.GetMap(request.MapName, request.MapId);
-            mapCopy.AddPlayer(request.UnitId);  // 加入地图
-            
-            MapCopy preMapCopy = mapManagerComponent.GetMap(request.MapName, request.PreMapCopyId);
-            if (preMapCopy != null)
+            using var work = new MapAllocatorRequest(root.GetComponent<MapManagerComponent>());
+            if (!work.Accepted) { response.Error = ErrorCode.ERR_Cancel; return; }
+            string map = request.MapName;
+            long id = request.MapId, previous = request.PreMapCopyId, player = request.UnitId;
+            EntityRef<Scene> rootRef = root;
+            using var guard = await root.CoroutineLockComponent.Wait(CoroutineLockType.MapPlacement, map.GetLongHashCode());
+            root = rootRef;
+            MapManagerComponent manager = root.GetComponent<MapManagerComponent>();
+            if (!manager.AcceptsWork()) { response.Error = ErrorCode.ERR_Cancel; return; }
+            MapCopy copy = manager.GetMap(map, id);
+            if (copy == null || copy.Status == MapCopyStatus.WaitFinish) { response.Error = ErrorCode.ERR_NotFoundActor; return; }
+            try
             {
-                preMapCopy.Players.Remove(request.UnitId);
+                await MapRosterRecovery.Notify(copy, player, true);
+                root = rootRef;
+                MapCopy from = root.GetComponent<MapManagerComponent>().GetMap(map, previous);
+                if (from != null && from.Id != id)
+                {
+                    await MapRosterRecovery.Notify(from, player, false);
+                }
             }
-
-            await ETTask.CompletedTask;
+            catch (RpcException e) when (e.Error == ErrorCode.ERR_Cancel) { response.Error = e.Error; }
         }
     }
 }
