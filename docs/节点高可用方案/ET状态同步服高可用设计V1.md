@@ -1,6 +1,6 @@
 # ET 状态同步服高可用设计 V1
 
-适用范围为 Kubernetes 上的 ET 状态同步服、同一区服内的登录和普通副本。普通副本所在宿主故障时，玩家允许回安全点后重新开本，已确认收益保留。本文是待实现设计。现有行为以第 2 节的源码为依据，后续章节给出目标行为。
+适用范围为 Kubernetes 上的 ET 状态同步服、同一区服内的登录和普通副本。普通副本所在宿主故障时，玩家允许回安全点后重新开本，已确认收益保留。第 2 节记录改造前的行为，第 3 至 6 节保留 V1 的设计目标与验收标准，第 7 节给出本版部署入口。代码提交 `fd57f8e2c` 的实际实现、剩余差距和后续改造入口见[节点高可用实现与改造指南](./节点高可用实现与改造指南.md)。
 
 ## 1. 故障时玩家会看到什么
 
@@ -15,9 +15,9 @@
 
 故障范围为丢失任一游戏 Worker 或一个数据库数据节点，其余节点可通信且容量够用。安全点场景可以从配置重建，角色恢复不依赖该场景的旧进程。首轮演练目标暂定单 Worker 故障后 30 秒内健康入口恢复受理新登录。另记受影响玩家从断线到可操作的 p95、p99，包含客户端重连和恢复排队。已确认资产的恢复点目标为零丢失。30 秒为待验证目标，本文不宣称实测达标。[原理与验收依据](./节点高可用方案.md)
 
-## 2. 现有代码与改造入口
+## 2. 改造前的行为与代码入口
 
-| 现有行为 | V1 改造位置 |
+| 改造前的行为 | V1 改造位置 |
 | --- | --- |
 | Realm 对同区 Gate 数量取模，Gate 在本地按账号查找 Player，登录票据在 Gate 内存中保留 20 秒 | Realm 按角色归属选服，Gate 用稳定角色 ID 创建在线对象。票据增加角色、登录操作号、目标实例和代次，验票时原子消费。[选服](../../Packages/cn.etetet.login/Scripts/Hotfix/Server/Realm/C2R_LoginHandler.cs) · [验票](../../Packages/cn.etetet.login/Scripts/Hotfix/Server/Gate/C2G_LoginGateHandler.cs) · [票据](../../Packages/cn.etetet.login/Scripts/Hotfix/Server/Gate/GateSessionKeyComponentSystem.cs) |
 | 入图时临时地图按 PlayerId 新建 Unit，写入 Gate 的回包 ActorId。断线销毁回调会给 Player 加待登出组件 | 增加“恢复存档”和“重绑现存 Unit”两个入口；旧 Session 的销毁逻辑必须检查当前绑定。[入图](../../Packages/cn.etetet.transfer/Scripts/Hotfix/Server/Gate/G2Map_EnterMapHandler.cs) · [断线回调](../../Packages/cn.etetet.login/Scripts/Hotfix/Server/Gate/SessionPlayerComponentSystem.cs) |
